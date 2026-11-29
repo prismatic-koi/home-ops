@@ -68,10 +68,10 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Install flate
-        uses: home-operations/flate/action@4e07f351352d235a335e5a1f0a088eab7ec40997 # v0.8.0
+        uses: home-operations/flate/action@da0b09e42e36df3e4b1f5ac5c611df444a7690b4 # v0.8.1
         with:
           # renovate: datasource=github-releases depName=home-operations/flate
-          version: "0.8.0"
+          version: "0.8.1"
 
       - name: Render manifests with flate
         env:
