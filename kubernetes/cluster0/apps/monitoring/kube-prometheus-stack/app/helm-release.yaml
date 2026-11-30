@@ -9,7 +9,7 @@ spec:
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: 93.11.1
+      version: 94.2.2
       sourceRef:
         kind: HelmRepository
         name: prometheus-community-charts
@@ -324,13 +324,10 @@ spec:
     nodeExporter:
       enabled: true
     # prometheus-node-exporter: subchart values for the node-exporter above.
-    # extraArgs is a list, and Helm replaces lists rather than merging them, so
-    # both chart-default exclude entries are restated verbatim here alongside
-    # the new mountstats flag. Dropping them would flood node_filesystem_* with
-    # a series per container and kubelet mount on every node (the same fail-open
-    # shape as the external-dns labelFilter regression, #3597).
+    # Subchart 6.x supplies the two filesystem exclude flags through
+    # defaultArgs, and appends extraArgs after them. Do not repeat a default
+    # flag in extraArgs: node-exporter refuses a flag given two times and does
+    # not start. Keep only extra flags here.
     prometheus-node-exporter:
       extraArgs:
-        - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
-        - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
         - --collector.mountstats
