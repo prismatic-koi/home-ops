@@ -35,6 +35,7 @@ spec:
               SEARXNG_BASE_URL: https://search.${SECRET_PUBLIC_DOMAIN}
               SEARXNG_URL: https://search.${SECRET_PUBLIC_DOMAIN}
               INSTANCE_NAME: ${SECRET_PUBLIC_INSTANCE_NAME}
+              SEARXNG_CONTACT_URL: mailto:${SECRET_ADMIN_EMAIL}
     service:
       searxng:
         controller: searxng
