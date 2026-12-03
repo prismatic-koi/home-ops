@@ -20,16 +20,11 @@ spec:
     logLevel: debug
     provider: cloudflare
     env:
-      - name: CF_API_EMAIL
+      - name: CF_API_TOKEN
         valueFrom:
           secretKeyRef:
             name: external-dns-cloud-credentials
-            key: email
-      - name: CF_API_KEY
-        valueFrom:
-          secretKeyRef:
-            name: external-dns-cloud-credentials
-            key: api-key
+            key: api-token
     # Public DNS publication is FAIL-CLOSED (#3518).
     #
     # The chart renders labelFilter as --label-filter, which makes external-dns
