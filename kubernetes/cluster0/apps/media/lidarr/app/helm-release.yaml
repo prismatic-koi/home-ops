@@ -36,7 +36,7 @@ spec:
           app:
             image:
               repository: lscr.io/linuxserver/lidarr
-              tag: 3.1.6.5079-ls50@sha256:c4285344c994b34e1ae7db8d57c1702dcfe88b8e10c98a0cdf0f74aba8b58b9c
+              tag: 3.1.6.5079-ls51@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
             env:
               TZ: "${TIMEZONE}"
               # PUID/PGID are read by the linuxserver s6-overlay entrypoint;
