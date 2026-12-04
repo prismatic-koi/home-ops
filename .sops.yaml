@@ -14,3 +14,12 @@ creation_rules:
       - age:
           - *home-ops-cluster0-pq
           - *ben-pq
+  # sops-nix secret files. The rule expects a YAML map of secret name to
+  # secret value, not a Kubernetes manifest. Every value is a secret, so the
+  # rule sets no encrypted_regex and sops encrypts every value. Do not add an
+  # encrypted_regex: a key that it does not match stays plaintext.
+  - path_regex: ^nixos/.*\.sops\.ya?ml$
+    key_groups:
+      - age:
+          - *home-ops-cluster0-pq
+          - *ben-pq

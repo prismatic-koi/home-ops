@@ -25,6 +25,9 @@ __pycache__/
 .terraform
 .terraform.tfstate*
 terraform.tfstate*
+# Nix build output links
+/result
+/result-*
 # Sops
 .decrypted~*
 *.agekey
