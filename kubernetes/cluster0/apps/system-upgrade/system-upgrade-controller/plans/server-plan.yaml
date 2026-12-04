@@ -10,6 +10,8 @@ spec:
   nodeSelector:
     matchExpressions:
       - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+      # A NixOS node gets k3s from its NixOS configuration. The plan must skip it.
+      - {key: node.home-ops/os, operator: NotIn, values: [nixos]}
   serviceAccountName: system-upgrade
   upgrade:
     image: rancher/k3s-upgrade
