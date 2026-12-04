@@ -9,6 +9,7 @@ spec:
   nodeSelector:
     matchExpressions:
       - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+      # A NixOS node gets k3s from its NixOS configuration. The plan must skip it.
       - {key: node.home-ops/os, operator: NotIn, values: [nixos]}
   prepare:
     args:
