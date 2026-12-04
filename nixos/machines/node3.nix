@@ -20,10 +20,17 @@
 
   boot.loader.systemd-boot.enable = true;
 
-  # sops-nix derives the age identity of this host from the ed25519 host key
-  # of this service. If this service is off, sops-nix has no key and decrypts
-  # no secret. See nixos/modules/README.md for the bootstrap order.
   services.openssh.enable = true;
+
+  # sops-nix decrypts only with the hybrid post-quantum age identity in
+  # keyFile. The install pre-seeds that file (nixos/modules/README.md).
+  # Keep sshKeyPaths empty. With openssh on, sops-nix adds the ed25519 host
+  # key by default, and that key gives a classic X25519 identity. Do not set
+  # generateKey: it creates a classic key.
+  sops.age = {
+    sshKeyPaths = [ ];
+    keyFile = "/var/lib/sops-nix/key.txt";
+  };
 
   system.stateVersion = "26.05";
 }

@@ -21,47 +21,48 @@ before you commit it. The `.sops.yaml` rule for `nixos/` matches only file
 names that end in `.sops.yaml` or `.sops.yml`.
 
 sops-nix decrypts the secrets of a host when the host activates its
-configuration. The host uses an age identity. In the current configuration,
-sops-nix derives that identity from `/etc/ssh/ssh_host_ed25519_key`. A host
-identity exists only after the first boot of the host.
+configuration. A host decrypts only with the hybrid post-quantum age identity
+(`AGE-SECRET-KEY-PQ-1...`) in `/var/lib/sops-nix/key.txt`.
 
-### The bootstrap option: operator key first, host after its first boot
+### The bootstrap option: pre-seed a post-quantum identity at install
 
-The repository encrypts each secret file to the two age keys in `.sops.yaml`
-first: the cluster key and the operator key. A new host holds neither key. So
-at its first boot, the host cannot decrypt its secrets, and k3s cannot join.
-After the first boot, the operator adds a recipient for the host.
+The install writes the hybrid identity into the key file of the new host. So
+the host can decrypt its secrets at its first boot, and k3s can join.
 
-The repository does not pre-seed a host key at install time. That option
-creates the private host key on a second machine. This option keeps the
-private host key on the host only.
+This option follows the decision of nixos-config #3540 and #3552:
 
-### CAUTION: the type of the host key is an open decision
+- Every recipient is post-quantum (`age1pq1...`). This repository made the
+  same change in #4303.
+- The host configuration sets `sops.age.keyFile` and
+  `sops.age.sshKeyPaths = [ ]`. It does not set `sops.age.generateKey`,
+  because that option creates a classic key.
+- The install copies one hybrid identity into the `--extra-files` directory
+  of nixos-anywhere, at `var/lib/sops-nix/key.txt`. The file has mode `0600`.
+  The `sops-nix` directory has mode `0700`.
+- nixos-config #3552 copies the hybrid identity of the operator. The recipient
+  of that identity is already in `.sops.yaml`, so the host needs no new
+  recipient.
 
-Do not add a host recipient before step 3 of #3760 decides the type of the
-host key. Since #4303, every recipient in `.sops.yaml` is post-quantum
-(`age1pq1...`). A classic host recipient reverses #4303 for each file that
-names it.
+CAUTION: Do not commit the key file. The identity of the operator decrypts
+each sops file in this repository, also the files under `kubernetes/`. A host
+that holds it can read all of them. To limit a host to the files under
+`nixos/`, give the host a new hybrid identity (`age-keygen -pq`). Then add its
+recipient to the `nixos/` rule before the install.
 
-sops encrypts the data key of a file one time for each recipient, so one file
-can hold both types. But a file with a classic recipient is only as strong as
-its classic copy of the data key. The public git history keeps that copy.
+The pinned sops-nix can decrypt with a hybrid identity.
 
-| Host key | Recipient | Result |
-|---|---|---|
-| The ssh host key, through `ssh-to-age`. This is the sops-nix default. | Classic X25519 (`age1...`) | The file is not post-quantum. |
-| An age key that `age-keygen -pq` creates on the host, set with `sops.age.keyFile` | Post-quantum (`age1pq1...`) | The file stays post-quantum. The pinned sops-nix can decrypt with this key type. |
+### Rejected: the ssh host key through ssh-to-age
 
-The sops-nix option `sops.age.generateKey` creates a classic key only. It does
-not give a post-quantum key.
+Do not add an `ssh-to-age` recipient to `.sops.yaml`, at install or after the
+first boot. `ssh-to-age` converts the ed25519 ssh host key to a classic X25519
+recipient (`age1...`).
 
-### Add a host after its first boot
+sops encrypts the data key of a file one time for each recipient. So a file
+with a classic recipient keeps a classic copy of its data key in the public
+git history. An attacker can copy that ciphertext now and decrypt it later if
+X25519 is broken. A classic recipient reverses #4303, and it goes against
+nixos-config #3540.
 
-After step 3 decides the type of the host key, do these steps:
-
-1. Get the age recipient of the host:
-   - For the ssh host key, run `ssh-keyscan -t ed25519 <host> | ssh-to-age`.
-   - For a post-quantum key, run `age-keygen -y <key file>` on the host.
-2. Add the recipient to the `nixos/` rule in `.sops.yaml`.
-3. Run `sops updatekeys` on each secret file that the host needs.
-4. Merge the change. Then run `nixos-rebuild switch` for the host.
+With openssh on, the sops-nix module adds the ed25519 host key to
+`sops.age.sshKeyPaths` by default. So each machine file sets
+`sops.age.sshKeyPaths = [ ]`.
