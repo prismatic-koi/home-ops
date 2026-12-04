@@ -35,7 +35,8 @@ in
       "dm_crypt"
     ];
 
-    # The Longhorn backup target is an NFS share.
+    # The Longhorn backup target is an NFS share. Kubelet also mounts the NFS
+    # volumes of the apps from NAS0.
     boot.supportedFilesystems = [ "nfs" ];
 
     # Longhorn checks the host for iscsiadm, mount.nfs, cryptsetup and dmsetup.

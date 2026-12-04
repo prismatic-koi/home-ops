@@ -4,7 +4,7 @@ The machine files in `nixos/machines/` import the modules in this directory.
 
 | Module | Content | Options |
 |---|---|---|
-| `k3s-node.nix` | The `services.k3s` configuration, the `k3s-token` sops-nix secret, and the host settings that Cilium needs. | `homeOps.k3sNode.role`: `agent` (node3) or `server` (node0, node1, node2). `homeOps.k3sNode.nodeIP`: the value of `--node-ip`. |
+| `k3s-node.nix` | The `services.k3s` configuration, the `k3s-token` sops-nix secret, the host settings that Cilium needs, the time zone (`Pacific/Auckland`), and `fs.inotify.max_queued_events`. | `homeOps.k3sNode.role`: `agent` (node3) or `server` (node0, node1, node2). `homeOps.k3sNode.nodeIP`: the value of `--node-ip`. |
 | `longhorn-node.nix` | The host prerequisites of Longhorn: `services.openiscsi`, the `iscsi_tcp` and `dm_crypt` kernel modules, NFS support, the host packages that Longhorn looks for, and the `/usr/local/bin` symlink. | `homeOps.longhornNode.initiatorName`: the iSCSI initiator name. Each host must have a different name. |
 
 ## The server role
@@ -25,7 +25,7 @@ of the secret, `/run/secrets/k3s-token`.
 
 The value in the file is the placeholder `placeholder-replace-before-step-3`.
 k3s cannot join the cluster with this value. Replace the placeholder before
-the install of node3.
+you install node3.
 
 ### Replace the placeholder token
 
@@ -47,8 +47,9 @@ key `ben-pq`.
    `sops set` reads a JSON value from stdin. `jq -R .` makes the token into a
    JSON string and removes the newline at its end.
 3. If `sudo` on the server asks for a password, the command in step 2 fails.
-   Then run `sops edit nixos/secrets/k3s.sops.yaml`, and put the token in
-   place of the placeholder.
+   Then do these steps:
+   1. Run `sops edit nixos/secrets/k3s.sops.yaml`.
+   2. In the editor, put the token in place of the placeholder. Save the file.
 4. Run `git diff nixos/secrets/k3s.sops.yaml`. Make sure that the diff shows
    only `ENC[...]` values and `sops` metadata.
 

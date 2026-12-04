@@ -49,6 +49,15 @@ in
 
       sops.secrets.k3s-token.sopsFile = ../secrets/k3s.sops.yaml;
 
+      # kube-controller-manager runs a CronJob with no spec.timeZone in the
+      # local time of its host. The CronJobs of this cluster expect
+      # Pacific/Auckland. Without this value, NixOS uses UTC.
+      time.timeZone = "Pacific/Auckland";
+
+      # The Ubuntu nodes use 65536, and the kernel default is 16384. The NixOS
+      # default already sets max_user_instances and max_user_watches to 524288.
+      boot.kernel.sysctl."fs.inotify.max_queued_events" = 65536;
+
       # Cilium network policies are the access control of this cluster. The
       # NixOS firewall blocks the host ports that Cilium documents, the kubelet
       # port, and the port of each hostNetwork pod.
