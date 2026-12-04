@@ -26,30 +26,57 @@ configuration. A host decrypts only with the hybrid post-quantum age identity
 
 ### The bootstrap option: pre-seed a post-quantum identity at install
 
-The install writes the hybrid identity into the key file of the new host. So
-the host can decrypt its secrets at its first boot, and k3s can join.
+The install writes a hybrid identity into the key file of the new host. So
+the host can decrypt its secrets at its first boot, and k3s can join. The
+pinned sops-nix can decrypt with a hybrid identity.
 
-This option follows the decision of nixos-config #3540 and #3552:
+The mechanism follows nixos-config #3540 and #3552:
 
 - Every recipient is post-quantum (`age1pq1...`). This repository made the
   same change in #4303.
 - The host configuration sets `sops.age.keyFile` and
   `sops.age.sshKeyPaths = [ ]`. It does not set `sops.age.generateKey`,
   because that option creates a classic key.
-- The install copies one hybrid identity into the `--extra-files` directory
-  of nixos-anywhere, at `var/lib/sops-nix/key.txt`. The file has mode `0600`.
+- The install puts the identity into the `--extra-files` directory of
+  nixos-anywhere, at `var/lib/sops-nix/key.txt`. The file has mode `0600`.
   The `sops-nix` directory has mode `0700`.
-- nixos-config #3552 copies the hybrid identity of the operator. The recipient
-  of that identity is already in `.sops.yaml`, so the host needs no new
-  recipient.
 
-CAUTION: Do not commit the key file. The identity of the operator decrypts
-each sops file in this repository, also the files under `kubernetes/`. A host
-that holds it can read all of them. To limit a host to the files under
-`nixos/`, give the host a new hybrid identity (`age-keygen -pq`). Then add its
-recipient to the `nixos/` rule before the install.
+This repository takes the key-file mechanism of #3552. It does not take the
+identity that #3552 copies, which is the identity of the operator.
 
-The pinned sops-nix can decrypt with a hybrid identity.
+### The identity: a new identity for each host
+
+Each host gets a new hybrid identity of its own (`age-keygen -pq`). Its
+recipient goes into the `nixos/` rule of `.sops.yaml` only.
+
+| Identity | Status | What the host can decrypt |
+|---|---|---|
+| A new identity for the host, with its recipient in the `nixos/` rule only | Chosen | Only the sops files under `nixos/` |
+| The operator key, `ben-pq` | Rejected | Every sops file in this repository, and every sops file in nixos-config |
+| The cluster key, `home-ops-cluster0-pq`. The cluster also holds it as `flux-system/sops-age`. | Rejected | Every sops file in this repository, also the secrets under `kubernetes/` |
+
+`ben-pq` is the same key as `primary_pq` in nixos-config. `primary_pq` is the
+only recipient of every sops file in nixos-config.
+
+Reason for the choice: the host can decrypt only the files under `nixos/`, and
+home-ops stays separate from nixos-config. #3761 gives the same reason for
+the removal of the shared cachix cache.
+
+### Install procedure for a new host
+
+CAUTION: Do not commit the key file. This repository is public.
+
+Step 3 of #3760 uses this procedure:
+
+1. On the operator machine, outside the repository, create the identity of
+   the host: `age-keygen -pq -o <key file>`.
+2. Get its recipient: `age-keygen -y <key file>`.
+3. Add the recipient to the `nixos/` rule in `.sops.yaml`. Do not add it to
+   another rule.
+4. If a sops file under `nixos/` exists, run `sops updatekeys` on it.
+5. Merge the change.
+6. At install, write the identity to `/var/lib/sops-nix/key.txt` on the host,
+   through the `--extra-files` directory of nixos-anywhere.
 
 ### Rejected: the ssh host key through ssh-to-age
 
