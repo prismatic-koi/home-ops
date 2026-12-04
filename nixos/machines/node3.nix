@@ -7,11 +7,22 @@
 # replaces them with the output of nixos-generate-config on node3.
 { inputs, ... }:
 {
-  imports = [ inputs.sops-nix.nixosModules.sops ];
+  imports = [
+    inputs.sops-nix.nixosModules.sops
+    ../modules/k3s-node.nix
+    ../modules/longhorn-node.nix
+  ];
 
   nixpkgs.hostPlatform = "x86_64-linux";
 
   networking.hostName = "node3";
+
+  homeOps.k3sNode = {
+    role = "agent";
+    nodeIP = "10.87.42.103";
+  };
+
+  homeOps.longhornNode.initiatorName = "iqn.2026-12.io.github.prismatic-koi:node3";
 
   fileSystems."/" = {
     device = "/dev/disk/by-label/nixos";

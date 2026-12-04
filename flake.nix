@@ -11,11 +11,19 @@
   };
 
   outputs =
-    { nixpkgs, ... }@inputs:
+    { self, nixpkgs, ... }@inputs:
     {
       nixosConfigurations.node3 = nixpkgs.lib.nixosSystem {
         specialArgs = { inherit inputs; };
         modules = [ ./nixos/machines/node3.nix ];
       };
+
+      # No host in nixosConfigurations has the server role of k3s-node.nix.
+      # This check builds node3 with the server role, so that CI builds the
+      # server branch.
+      checks.x86_64-linux.node3-server =
+        (self.nixosConfigurations.node3.extendModules {
+          modules = [ { homeOps.k3sNode.role = nixpkgs.lib.mkForce "server"; } ];
+        }).config.system.build.toplevel;
     };
 }
