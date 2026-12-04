@@ -36,8 +36,6 @@ in
 
   config = lib.mkMerge [
     {
-      # nixpkgs sets KillMode=process on the k3s unit. Do not override it.
-      # With it, a k3s restart does not stop the running containers.
       services.k3s = {
         enable = true;
         package = pkgs.k3s_1_36;
