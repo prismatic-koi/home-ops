@@ -1,5 +1,4 @@
 # node3: the k3s agent node. It is the pilot node of the NixOS migration (#3760).
-#
 { inputs, ... }:
 {
   imports = [
