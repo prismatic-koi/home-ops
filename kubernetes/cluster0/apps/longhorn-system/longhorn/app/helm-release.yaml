@@ -23,8 +23,14 @@ spec:
   values:
     defaultSettings:
       backupTarget: "nfs://${NAS0_IP}:/volume1/longhorn-backups"
-      # Parallel rebuilds filled the 1 Gbit/s link of one node (#4161).
-      concurrentReplicaRebuildPerNodeLimit: 2
+      # Each node has one 1 Gbps link, and etcd traffic uses the same link.
+      # Longhorn v1 has no limit for rebuild bandwidth. Two rebuild streams
+      # into one node filled its link, etcd became slow, and k3s restarted
+      # on all three servers on 2026-12-05 (#3760). One stream uses
+      # 350-530 Mbps, and etcd stays stable. Longhorn applies
+      # defaultSettings again from its ConfigMap, so a manual change on the
+      # cluster does not stay. Change the value here.
+      concurrentReplicaRebuildPerNodeLimit: 1
       upgradeChecker: false
     longhornUI:
       replicas: 3
