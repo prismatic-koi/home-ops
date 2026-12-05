@@ -1,0 +1,28 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/monitoring.coreos.com/prometheusrule_v1.json
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-temperature
+  namespace: monitoring
+spec:
+  groups:
+    - name: node.temperature
+      rules:
+        # Select only chip="platform_coretemp_0". The ACPI chip
+        # thermal_thermal_zone0 on node3 reports -263.2 C. The join on
+        # node_uname_info adds the nodename label, which node_hwmon_temp_celsius lacks.
+        - alert: NodeCpuTemperatureHigh
+          expr: |
+            (
+              avg_over_time(max by (instance) (node_hwmon_temp_celsius{chip="platform_coretemp_0"})[1h:1m])
+              * on (instance) group_left (nodename) node_uname_info
+            ) > 70
+          for: 4h
+          labels:
+            severity: warning
+          annotations:
+            summary: "CPU of node {{ $labels.nodename }} is hot"
+            description: |
+              The 1-hour mean CPU temperature of node {{ $labels.nodename }} is {{ $value | humanize }} °C.
+              The mean stayed above 70 °C for 4 hours. Clean the dust from the node.
