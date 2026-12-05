@@ -2,7 +2,7 @@
   description = "NixOS configurations for the cluster0 k3s nodes";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     sops-nix = {
       url = "github:Mic92/sops-nix";
