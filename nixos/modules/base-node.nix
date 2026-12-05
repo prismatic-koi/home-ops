@@ -28,6 +28,9 @@
     pkgs.htop
     pkgs.net-tools
     pkgs.intel-gpu-tools
+    # `nh os switch --target-host` and `nh os boot --target-host` run dix on
+    # the target host to show the package diff. They need dix 3.0.0 or later.
+    pkgs.dix
   ];
 
   # Cilium runs the bandwidth manager with BBR (bandwidthManager.bbr).
