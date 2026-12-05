@@ -5,6 +5,7 @@ resources:
   - ./helm-release.yaml
   - ./httproute.yaml
   - ./prometheusrule-flux.yaml
+  - ./prometheusrule-node-temperature.yaml
   - ./network-policy.yaml
   - ./cilium-network-policy.yaml
 labels:

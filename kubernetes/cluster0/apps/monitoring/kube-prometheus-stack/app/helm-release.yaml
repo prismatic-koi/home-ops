@@ -234,7 +234,7 @@ spec:
           - auto-gomaxprocs
           - memory-snapshot-on-shutdown
           - new-service-discovery-manager
-        retention: 2d
+        retention: 7d
         retentionSize: 15GB
         # Pin each replica to a distinct node. With local-path storage the soft
         # default anti-affinity is not enough: two replicas on the same node
