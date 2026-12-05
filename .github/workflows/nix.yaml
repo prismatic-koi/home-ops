@@ -24,12 +24,6 @@ jobs:
     name: Nix - Build
     runs-on: ubuntu-latest
     steps:
-      # A NixOS closure fills the disk of a GitHub runner.
-      - name: Free Disk Space
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          preinstalled-runtimes: true
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,5 +35,6 @@ jobs:
       - name: Run nix flake check
         run: nix flake check --print-build-logs
 
-      - name: Build node3
-        run: nix build --print-build-logs .#nixosConfigurations.node3.config.system.build.toplevel
+      - name: Show free disk space
+        if: always()
+        run: df -h /

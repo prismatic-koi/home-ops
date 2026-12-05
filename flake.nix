@@ -18,6 +18,9 @@
         modules = [ ./nixos/machines/node3.nix ];
       };
 
+      # nix flake check builds this, so CI needs no separate node3 build.
+      checks.x86_64-linux.node3 = self.nixosConfigurations.node3.config.system.build.toplevel;
+
       # No host in nixosConfigurations has the server role of k3s-node.nix.
       # This check builds node3 with the server role, so that CI builds the
       # server branch.
