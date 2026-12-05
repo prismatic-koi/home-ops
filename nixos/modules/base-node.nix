@@ -15,6 +15,13 @@
   # or a password hash for any user: this repository is public.
   security.sudo.wheelNeedsPassword = false;
 
+  # The operator deploys with `nh os switch --target-host` or `nh os boot
+  # --target-host` as a wheel user. The nix daemon on the target accepts the
+  # unsigned closure only from a trusted user. A trusted user is equal to
+  # root, but wheel already has sudo with no password, so this gives no new
+  # privilege.
+  nix.settings.trusted-users = [ "@wheel" ];
+
   services.openssh = {
     enable = true;
     settings = {
