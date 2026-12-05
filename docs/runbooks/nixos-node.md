@@ -51,8 +51,8 @@ If you are not sure, use the reboot path.
 2. Use the ssh alias, `ben@node3`. Do not use a raw IP address. The operator
    ssh config sets the identity file for the alias. A raw IP address needs an
    ssh agent that holds the key.
-3. If the node does not yet trust `ben` as a nix user, go to "Bootstrap path"
-   below. Read the setting on the node:
+3. A node that you install from `main` trusts `ben` from its first boot, so
+   `nh` works on its first apply. To read the setting on a node:
 
    ```bash
    ssh node3 grep trusted-users /etc/nix/nix.conf
@@ -138,10 +138,10 @@ the node during a reboot.
    kubectl -n longhorn-system get volumes.longhorn.io
    ```
 
-### Bootstrap path: a node that does not trust the operator
+### Troubleshooting: `lacks a signature by a trusted key`
 
-Use this path if the node does not yet have `nix.settings.trusted-users =
-[ "@wheel" ]` (#4335). The first `nh` apply then fails with this error:
+If `nh` fails with this error, the running system of the node does not have
+`nix.settings.trusted-users = [ "@wheel" ]` (#4335):
 
 ```
 error: cannot add path '/nix/store/...' because it lacks a signature by a trusted key
@@ -150,18 +150,20 @@ error: cannot add path '/nix/store/...' because it lacks a signature by a truste
 The cause: `nix copy` sends the closure as `ben`, and the nix daemon on the
 node accepts an unsigned closure from a trusted user only.
 
-The first apply must run on the node itself. The node builds its own closure
-from the repository on GitHub, so no signature is necessary:
+To recover, build on the node itself. The node builds its own closure from
+the repository on GitHub, so no signature is necessary. The change of #4335
+must be on `main` first:
 
 ```bash
 ssh node3 'sudo nixos-rebuild boot --flake github:prismatic-koi/home-ops#node3'
 ```
 
-The merged change must be on `main` before you run this command. After the
-reboot path, the node trusts `@wheel`. Then use the routine command.
+Then reboot the node (see "Reboot path"). After the reboot, the node trusts
+`@wheel`. Use `nh` again.
 
-This path happened on 2026-12-05. It was the first routine apply, and the
-node did not yet have the setting.
+This happened once. On 2026-12-05, the first apply to node3 failed, because
+node3 was installed before #4335. A node that you install from `main` has the
+setting in its first system.
 
 ## 1b. Release bump
 
