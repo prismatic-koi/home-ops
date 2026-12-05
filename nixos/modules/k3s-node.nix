@@ -45,7 +45,16 @@ in
         # (#4313). k3s sets it at registration, so the label comes back when
         # the Node object is deleted and the node joins again.
         nodeLabel = [ "node.home-ops/os=nixos" ];
+        # Cilium runs with kubeProxyReplacement, so kube-proxy is not needed.
+        # The Ubuntu servers still run kube-proxy until steps 5 and 6 of #3760
+        # convert them. A mixed state is safe: Cilium handles service traffic
+        # on every node.
+        extraFlags = [ "--disable-kube-proxy" ];
       };
+
+      # The nodes need no IPv6 privacy addresses. The udev rule for them fails
+      # on the temporary interfaces of Cilium.
+      networking.tempAddresses = "disabled";
 
       sops.secrets.k3s-token.sopsFile = ../secrets/k3s.sops.yaml;
 
