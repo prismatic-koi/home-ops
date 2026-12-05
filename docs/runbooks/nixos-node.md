@@ -44,6 +44,31 @@ evidence when you deploy.
 
 If you are not sure, use the reboot path.
 
+### Check the k3s version first
+
+While the cluster is mixed, the k3s versions differ. Renovate and
+`system-upgrade-controller` upgrade the Ubuntu servers. The NixOS nodes get
+k3s from the `k3s_1_36` package of nixpkgs. On 2026-12-05, node0, node1 and
+node2 ran `v1.36.7+k3s1`, and node3 ran `v1.36.6+k3s1`, because nixpkgs had
+not packaged 1.36.7.
+
+A kubelet older than the API server is in the supported version skew. A
+kubelet newer than the API server is not supported.
+
+If the closure diff shows a k3s change that raises the k3s version of a NixOS
+node, do this check before you deploy:
+
+```bash
+kubectl get nodes -o wide
+```
+
+Every server must already run the new k3s version or a later one. If a
+server runs an older version, merge and roll out the Renovate k3s pull
+request for the servers first. Then deploy the `flake.lock` update.
+
+This rule ends when step 6 of #3760 converts the servers. After that, no
+Ubuntu server upgrades k3s on its own.
+
 ### Before you deploy
 
 1. Merge the pull request. Go to the root of the repository on the operator
