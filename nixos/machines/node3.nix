@@ -1,13 +1,8 @@
 # node3: the k3s agent node. It is the pilot node of the NixOS migration (#3760).
-#
-# CAUTION: Do not deploy this file. Two values are placeholders:
-#   - fileSystems."/"
-#   - boot.loader.systemd-boot.enable
-# They exist only so that system.build.toplevel builds. Step 3 of #3760
-# replaces them with the output of nixos-generate-config on node3.
 { inputs, ... }:
 {
   imports = [
+    ./node3-hardware.nix
     inputs.sops-nix.nixosModules.sops
     ../modules/base-node.nix
     ../modules/k3s-node.nix
@@ -24,15 +19,17 @@
   networking.interfaces.eno1.useDHCP = true;
   networking.wireless.enable = false;
 
+  # extraSetFlags apply at every boot, through tailscaled-set.
   # NixOS uses extraUpFlags only in tailscaled-autoconnect, which needs
-  # authKeyFile. This file sets no authKeyFile, so the operator runs
-  # `tailscale up` by hand, with the flags of
+  # authKeyFile. This file sets no authKeyFile, so extraUpFlags do not apply
+  # at boot, and the operator runs `tailscale up` by hand, with the flags of
   # docs/runbooks/tailnet-control-plane-access.md.
   # If you add authKeyFile, remove --advertise-tags: headscale refuses it
   # together with a preauth key. Do not add --login-server: its domain is
   # SECRET_PUBLIC_DOMAIN, and this repository is public.
   services.tailscale = {
     enable = true;
+    extraSetFlags = [ "--accept-dns=false" ];
     extraUpFlags = [
       "--accept-dns=false"
       "--advertise-tags=tag:ts-node"
@@ -46,12 +43,11 @@
 
   homeOps.longhornNode.initiatorName = "iqn.2026-12.io.github.prismatic-koi:node3";
 
-  fileSystems."/" = {
-    device = "/dev/disk/by-label/nixos";
-    fsType = "ext4";
-  };
-
   boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  # Intel CPU microcode, and firmware for the i915 GPU.
+  hardware.enableRedistributableFirmware = true;
 
   # sops-nix decrypts only with the hybrid post-quantum age identity in
   # keyFile. The install pre-seeds that file (nixos/modules/README.md).
