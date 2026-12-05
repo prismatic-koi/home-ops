@@ -9,6 +9,7 @@
 {
   imports = [
     inputs.sops-nix.nixosModules.sops
+    ../modules/base-node.nix
     ../modules/k3s-node.nix
     ../modules/longhorn-node.nix
   ];
@@ -16,6 +17,27 @@
   nixpkgs.hostPlatform = "x86_64-linux";
 
   networking.hostName = "node3";
+
+  # If useDHCP is true for every interface, dhcpcd also asks for an address
+  # on the Cilium devices (lxc*, cilium_*).
+  networking.useDHCP = false;
+  networking.interfaces.eno1.useDHCP = true;
+  networking.wireless.enable = false;
+
+  # NixOS uses extraUpFlags only in tailscaled-autoconnect, which needs
+  # authKeyFile. This file sets no authKeyFile, so the operator runs
+  # `tailscale up` by hand, with the flags of
+  # docs/runbooks/tailnet-control-plane-access.md.
+  # If you add authKeyFile, remove --advertise-tags: headscale refuses it
+  # together with a preauth key. Do not add --login-server: its domain is
+  # SECRET_PUBLIC_DOMAIN, and this repository is public.
+  services.tailscale = {
+    enable = true;
+    extraUpFlags = [
+      "--accept-dns=false"
+      "--advertise-tags=tag:ts-node"
+    ];
+  };
 
   homeOps.k3sNode = {
     role = "agent";
@@ -30,8 +52,6 @@
   };
 
   boot.loader.systemd-boot.enable = true;
-
-  services.openssh.enable = true;
 
   # sops-nix decrypts only with the hybrid post-quantum age identity in
   # keyFile. The install pre-seeds that file (nixos/modules/README.md).

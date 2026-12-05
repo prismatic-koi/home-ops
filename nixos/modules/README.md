@@ -4,6 +4,7 @@ The machine files in `nixos/machines/` import the modules in this directory.
 
 | Module | Content | Options |
 |---|---|---|
+| `base-node.nix` | The settings that every node needs, whatever its role or its hardware: the admin user `ben` with the ssh key of `https://github.com/prismatic-koi.keys`, sudo with no password for `wheel`, ssh with no password login, the operator tools (`neovim`, `htop`, `net-tools`, `intel-gpu-tools`), the `tcp_bbr` kernel module, and the weekly timer `k3s-image-prune` (`k3s crictl rmi --prune`). | None. |
 | `k3s-node.nix` | The `services.k3s` configuration, the `k3s-token` sops-nix secret, the host settings that Cilium needs, the time zone (`Pacific/Auckland`), and `fs.inotify.max_queued_events`. | `homeOps.k3sNode.role`: `agent` (node3) or `server` (node0, node1, node2). `homeOps.k3sNode.nodeIP`: the value of `--node-ip`. |
 | `longhorn-node.nix` | The host prerequisites of Longhorn: `services.openiscsi`, the `iscsi_tcp` and `dm_crypt` kernel modules, NFS support, the host packages that Longhorn looks for, and the `/usr/local/bin` symlink. | `homeOps.longhornNode.initiatorName`: the iSCSI initiator name. Each host must have a different name. |
 
@@ -119,8 +120,119 @@ Step 3 of #3760 uses this procedure:
 6. If `k3s-token` holds the placeholder, replace it. See "Replace the
    placeholder token" above.
 7. Merge the change.
-8. At install, write the identity to `/var/lib/sops-nix/key.txt` on the host,
-   through the `--extra-files` directory of nixos-anywhere.
+8. Install the host. Use the procedure in "Two-pass remote installation of
+   node3" below.
+
+### Two-pass remote installation of node3
+
+nixos-anywhere installs node3 in two passes. Between the two passes, you
+format the root partition and commit the hardware configuration. #3760
+excludes disko, so no pass runs the `disko` phase of nixos-anywhere.
+
+This procedure covers only the installation. The kexec in step 1 stops k3s
+on node3 with no drain. The cluster steps of step 3 of #3760 are not in this
+procedure: the Longhorn replica eviction, the node label, the Node object,
+and the stale Longhorn disk record.
+
+The operator machine must reach `10.87.42.103` on the LAN. The installer has
+no tailscale, so the tailnet path to node3 is not available during the
+installation.
+
+In the commands, `nixos-anywhere` is
+`nix run github:nix-community/nixos-anywhere --`. Run each `nixos-anywhere`
+command from the root of the repository, on the operator machine.
+
+1. Boot the installer:
+
+   ```bash
+   nixos-anywhere --phases kexec --flake .#node3 <user>@10.87.42.103
+   ```
+
+   `<user>` is the admin user of Ubuntu on node3. nixos-anywhere runs kexec
+   as this user, with `sudo`. node3 then runs a NixOS installer in RAM. The
+   disk does not change. If the installer fails, power cycle node3. node3
+   then boots Ubuntu again.
+
+   The installer uses the ssh host keys of Ubuntu and requests the same
+   DHCP address. `root` in the installer accepts the authorised keys of
+   `root` and of `<user>` on Ubuntu.
+2. Format and mount the disk:
+   1. On the operator machine, run this command. Make sure that it prints
+      `0`:
+
+      ```bash
+      kubectl -n longhorn-system get replicas.longhorn.io \
+        -l longhornnode=node3 --no-headers | wc -l
+      ```
+
+   2. Log in to the installer: `ssh root@10.87.42.103`.
+   3. Run `lsblk -f /dev/nvme0n1`. Make sure that `nvme0n1p1` is the `vfat`
+      ESP and that `nvme0n1p2` is the `ext4` root.
+   4. CAUTION: Do not format the root partition before node3 holds 0
+      Longhorn replicas. The `mkfs.ext4` command deletes Ubuntu and every
+      Longhorn replica on node3. Do not format the ESP.
+
+      Format the root partition as `ext4`, with the label `nixos`:
+
+      ```bash
+      mkfs.ext4 -L nixos /dev/nvme0n1p2
+      ```
+
+   5. Mount the root partition and the ESP:
+
+      ```bash
+      mount /dev/disk/by-label/nixos /mnt
+      mkdir /mnt/boot
+      mount -o umask=077 /dev/nvme0n1p1 /mnt/boot
+      ```
+
+   After you format the root partition, node3 has no operating system on
+   its disk. If node3 restarts before step 5 is complete, it cannot boot
+   from its disk.
+3. On the operator machine, get the hardware configuration from the
+   installer:
+
+   ```bash
+   ssh root@10.87.42.103 nixos-generate-config --root /mnt --show-hardware-config
+   ```
+
+   Commit the output in a pull request. Merge the pull request before step
+   5.
+
+   The output holds no boot loader setting. The ESP keeps the boot entry of
+   Ubuntu, and the firmware can start that entry first. Make sure that the
+   pull request also makes the firmware start systemd-boot, for example
+   with `boot.loader.efi.canTouchEfiVariables = true`.
+4. On the operator machine, prepare the `--extra-files` directory. Use the
+   key file that `age-keygen -pq` created for the host in step 1 above:
+
+   ```bash
+   umask 077
+   dir=$(mktemp -d)
+   chmod 0755 "$dir"
+   install -d -m 0755 "$dir/var" "$dir/var/lib"
+   install -d -m 0700 "$dir/var/lib/sops-nix"
+   install -m 0600 <key file> "$dir/var/lib/sops-nix/key.txt"
+   ```
+
+   nixos-anywhere copies the directory to `/mnt` with `tar`, and `tar`
+   keeps the mode of each directory. So each parent directory of
+   `sops-nix` must have mode `0755` (nixos-config #3552). Without it,
+   `/var` on the host gets mode `0700`.
+5. In the same shell as step 4, install NixOS and restart node3:
+
+   ```bash
+   nixos-anywhere --phases install,reboot --extra-files "$dir" \
+     --flake .#node3 root@10.87.42.103
+   ```
+
+   Then delete the directory: `rm -rf "$dir"`.
+6. After the first boot, do these steps from the LAN:
+   1. node3 has new ssh host keys. Remove the old key:
+      `ssh-keygen -R 10.87.42.103`.
+   2. Log in as `ben`: `ssh ben@10.87.42.103`.
+   3. Run `sudo tailscale up` with the flags for node3 in
+      `docs/runbooks/tailnet-control-plane-access.md`.
 
 ### Rejected: the ssh host key through ssh-to-age
 
