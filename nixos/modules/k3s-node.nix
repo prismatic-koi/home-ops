@@ -45,11 +45,6 @@ in
         # (#4313). k3s sets it at registration, so the label comes back when
         # the Node object is deleted and the node joins again.
         nodeLabel = [ "node.home-ops/os=nixos" ];
-        # Cilium runs with kubeProxyReplacement, so kube-proxy is not needed.
-        # The Ubuntu servers still run kube-proxy until steps 5 and 6 of #3760
-        # convert them. A mixed state is safe: Cilium handles service traffic
-        # on every node.
-        extraFlags = [ "--disable-kube-proxy" ];
       };
 
       # The nodes need no IPv6 privacy addresses. The udev rule for them fails
@@ -81,6 +76,25 @@ in
           fi
           touch $out
         '')
+
+        # A flag that the k3s role does not define stops k3s at start (#4338).
+        # This check runs `k3s <role> --help`. It fails the build if the
+        # command line of the unit holds a flag that the help does not list.
+        (pkgs.runCommand "k3s-node-flags" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+          cmdline=${lib.escapeShellArg config.systemd.services.k3s.serviceConfig.ExecStart}
+          help=$(${config.services.k3s.package}/bin/k3s ${cfg.role} --help 2>&1) || {
+            echo "k3s-node: 'k3s ${cfg.role} --help' failed." >&2
+            exit 1
+          }
+          flags=$(printf '%s\n' "$cmdline" | grep -oE '(^|[[:space:]])--[a-z0-9-]+' | sed 's/^[[:space:]]*//' | sort -u)
+          for flag in $flags; do
+            if ! printf '%s\n' "$help" | grep -qE -e "(^|[[:space:],])$flag([[:space:],=]|$)"; then
+              echo "k3s-node: the flag $flag is not defined for 'k3s ${cfg.role}'. k3s stops at start with this flag." >&2
+              exit 1
+            fi
+          done
+          touch $out
+        '')
       ];
 
       assertions = [
@@ -93,6 +107,10 @@ in
 
     (lib.mkIf (cfg.role == "agent") {
       services.k3s.serverAddr = "https://${controlPlaneIP}:6443";
+      # An agent has no kube-proxy flag. It takes the setting from the servers.
+      # node3 keeps kube-proxy until steps 5 and 6 of #3760 convert the
+      # servers and they carry the flag. Cilium handles service traffic either
+      # way.
     })
 
     # These flags match the k3s.io/node-args annotation of the live servers.
@@ -106,7 +124,11 @@ in
           "servicelb"
           "gateway-api-crd"
         ];
+        # Cilium runs with kubeProxyReplacement, so kube-proxy is not needed.
+        # --disable-kube-proxy is a server flag. The Ubuntu servers run
+        # kube-proxy until steps 5 and 6 convert them.
         extraFlags = [
+          "--disable-kube-proxy"
           "--disable-cloud-controller"
           "--disable-network-policy"
           "--flannel-backend none"

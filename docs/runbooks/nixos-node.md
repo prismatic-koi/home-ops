@@ -92,16 +92,19 @@ From the second apply on, use `nh`. It builds on the operator machine and
 copies the closure to the node. Before it asks, it shows the `dix` package
 diff against the running system.
 
+The user `ben` has sudo with no password. `nh` refuses an empty password
+unless the command has `--elevation-strategy=empty-password`.
+
 Switch path:
 
 ```bash
-nh os switch . --hostname node3 --target-host ben@node3 --ask
+nh os switch . --hostname node3 --target-host ben@node3 --elevation-strategy=empty-password --ask
 ```
 
 Reboot path, step 1: set the new system as the next boot, with no switch:
 
 ```bash
-nh os boot . --hostname node3 --target-host ben@node3 --ask
+nh os boot . --hostname node3 --target-host ben@node3 --elevation-strategy=empty-password --ask
 ```
 
 ### Switch path: check for an outstanding reboot
@@ -162,6 +165,20 @@ the node during a reboot.
    ```bash
    kubectl -n longhorn-system get volumes.longhorn.io
    ```
+
+### Troubleshooting: the activation fails
+
+If the activation of `nh os switch` fails, for example because the k3s unit
+crash-loops, `nh` does not add the failed generation to the system profile.
+The profile still points to the previous generation. To activate the previous
+generation again, run:
+
+```bash
+ssh node3 'sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch'
+```
+
+This rolled node3 back on 2026-12-05, after the k3s agent stopped with
+`flag provided but not defined: -disable-kube-proxy`.
 
 ### Troubleshooting: `lacks a signature by a trusted key`
 
