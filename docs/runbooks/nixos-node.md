@@ -273,8 +273,15 @@ degraded volume.
 
 The v1 data engine has no rebuild bandwidth limit.
 `replica-rebuilding-bandwidth-limit` applies to the v2 engine only. So the
-rebuild limit of `1` is the only control. The setting is not in Git. Make
-sure of its value before each eviction.
+rebuild limit of `1` is the only control.
+
+The value comes from the Longhorn HelmRelease, in
+`kubernetes/cluster0/apps/longhorn-system/longhorn/app/helm-release.yaml`
+(`defaultSettings.concurrentReplicaRebuildPerNodeLimit`). Longhorn applies
+`defaultSettings` from its ConfigMap again, so a manual change on the cluster
+does not last. On 2026-12-05, the operator set the value to `1` by hand, and
+it went back to `2`. The value in Git must be `1`. If it is not, change it in
+Git. Do not rely on a manual change.
 
 ### Order of the cluster steps (phase B)
 
@@ -282,14 +289,17 @@ The first `nixos-anywhere` step (`--phases kexec`) stops k3s on the node with
 no drain. So do these steps first:
 
 1. Make sure that the last Longhorn backup is recent.
-2. Set `concurrent-replica-rebuild-per-node-limit` to `1`:
+2. Make sure that `concurrent-replica-rebuild-per-node-limit` is `1`. Read
+   the live value:
 
    ```bash
    kubectl -n longhorn-system get settings.longhorn.io \
      concurrent-replica-rebuild-per-node-limit
    ```
 
-   The value must be `1`.
+   The value must be `1`. If it is not, change
+   `defaultSettings.concurrentReplicaRebuildPerNodeLimit` in the Longhorn
+   HelmRelease and wait for Flux to apply it. A manual change does not last.
 3. Measure the link of the node that receives the replicas. Watch `readyz` on
    all three servers during the eviction. At the first failure, pause the
    eviction.
