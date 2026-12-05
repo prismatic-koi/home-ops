@@ -9,9 +9,23 @@ carried SSH to these hosts before #3579 and are now deleted:
 - The Kubernetes API server, through the control-plane VIP `10.87.42.2`.
 - SSH to each host, on port 22 (issue #3579).
 
-This state lives on the bare-metal Ubuntu hosts. This repository does not manage
-it. `tailscale up` is host state, not IaC. Use this runbook when you rebuild a
-host or you register it again on the tailnet.
+The registration is host state, not IaC. `tailscale up` with a preauth key is a
+manual step on every host. node3 runs NixOS, and it gets the tailscale service
+from `nixos/machines/node3.nix`. That file sets `--accept-dns=false` at each
+boot. node0, node1 and node2 run Ubuntu, and this repository does not manage
+tailscale on them. Use this runbook when you rebuild a host or you register it
+again on the tailnet.
+
+Run each `headscale` command in the headscale pod. A command that needs a
+confirmation prompt cannot run without `-it`. So use `--force` where the
+command has it:
+
+```bash
+kubectl -n networking exec statefulset/headscale -- headscale <command>
+```
+
+`--user` on `preauthkeys create` takes the numeric user ID (headscale
+v0.29.8). Get the ID from `headscale users list`. Do not use the user name.
 
 ## Which host takes which tag
 
@@ -36,7 +50,7 @@ not on `--advertise-tags`. headscale 0.28+ rejects a registration that uses a
 preauth key and also passes `--advertise-tags`. Mint the key first:
 
 ```bash
-headscale preauthkeys create --user homeops@ --tags tag:ts-cp --reusable
+headscale preauthkeys create --user <user-id> --tags tag:ts-cp --reusable
 ```
 
 Copy the key that the command prints. Then run this on the host, as root:
@@ -68,7 +82,7 @@ Each flag is load-bearing:
 Mint a preauth key that carries `tag:ts-node`:
 
 ```bash
-headscale preauthkeys create --user homeops@ --tags tag:ts-node --reusable
+headscale preauthkeys create --user <user-id> --tags tag:ts-node --reusable
 ```
 
 Copy the key that the command prints. Then run this on node3, as root:
@@ -92,6 +106,42 @@ The differences from node0/1/2 are deliberate:
   registers untagged and the `tag:ts-node` grant matches nothing.
 - `--accept-dns=false` is the same on all four hosts, for the same reason. The
   next section states it.
+
+## Register a reinstalled host
+
+Use this section after you reinstall a host, for example node3 in step 3 of
+#3760. The installation removes the tailscale state. The host then registers
+as a new node, with a new tailnet IP and a name with a `-1` suffix (for
+example `node3-1`). The old node stays in headscale.
+
+1. Mint a preauth key and run `tailscale up` on the host. Use the section for
+   the host above.
+2. Read both nodes. Note the ID of the old node and the ID of the new node:
+
+   ```bash
+   headscale nodes list
+   ```
+
+3. CAUTION: Delete the old node, not the new one. Check the IDs again. Then
+   delete it:
+
+   ```bash
+   headscale nodes delete --identifier <old-id> --force
+   ```
+
+   `kubectl exec` without `-it` cannot answer the prompt, so `--force` is
+   necessary.
+4. Rename the new node to the old name:
+
+   ```bash
+   headscale nodes rename --identifier <new-id> node3
+   ```
+
+5. Read the list again. Make sure that the node has the correct name and tag,
+   and that its tailnet IP is the one that `ssh` aliases use. Update the
+   aliases if the IP changed.
+6. Remove the old ssh host key from `known_hosts`. The new install has new
+   host keys.
 
 ## Repair a host that is registered under the wrong tag
 

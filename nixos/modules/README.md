@@ -2,6 +2,9 @@
 
 The machine files in `nixos/machines/` import the modules in this directory.
 
+For the routine update, the release bump and the order of the cluster steps
+around an installation, see `docs/runbooks/nixos-node.md`.
+
 | Module | Content | Options |
 |---|---|---|
 | `base-node.nix` | The settings that every node needs, whatever its role or its hardware: the admin user `ben` with the ssh key of `https://github.com/prismatic-koi.keys`, sudo with no password for `wheel`, `wheel` as a trusted nix user (so that `nh os switch --target-host` and `nh os boot --target-host` can copy an unsigned closure), ssh with no password login, the operator tools (`neovim`, `htop`, `net-tools`, `intel-gpu-tools`), `dix` (for the `nh` package diff on the target host), the `tcp_bbr` kernel module, and the weekly timer `k3s-image-prune` (`k3s crictl rmi --prune`). | None. |
