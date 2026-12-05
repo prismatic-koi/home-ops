@@ -25,8 +25,9 @@ spec:
       backupTarget: "nfs://${NAS0_IP}:/volume1/longhorn-backups"
       # Each node has one 1 Gbps link, and etcd traffic uses the same link.
       # Longhorn v1 has no limit for rebuild bandwidth. Two rebuild streams
-      # into one node filled its link, etcd became slow, and k3s restarted
-      # on all three servers on 2026-12-05 (#3760). One stream uses
+      # into one node filled its link on 2026-11-14 (#4161) and again on
+      # 2026-12-05 (#3760). On 2026-12-05, etcd became slow, and k3s
+      # restarted on all three servers. One stream uses
       # 350-530 Mbps, and etcd stays stable. Longhorn applies
       # defaultSettings again from its ConfigMap, so a manual change on the
       # cluster does not stay. Change the value here.
