@@ -51,6 +51,140 @@ jobs:
           path: flake.lock
           if-no-files-found: error
 
+  # Runs on every scheduled run. It does not depend on `update`, so a run
+  # that moves no input still checks the release.
+  release-check:
+    name: Update flakes - Check NixOS release
+    runs-on: ubuntu-latest
+    # Only this job opens issues. The other jobs keep `contents: read`.
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      warning: ${{ steps.check.outputs.warning }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # Release rule: a branch `nixos-YY.MM` counts as released only when the
+      # tag `YY.MM` exists in NixOS/nixpkgs. NixOS creates the branch before
+      # the release (the beta period) and creates the tag at the release. A
+      # branch alone must not open an issue, because the release notes and the
+      # support policy of a beta are not final.
+      #
+      # The pinned release and the support end come from the node3
+      # configuration (`system.nixos.release` and `SUPPORT_END` in os-release).
+      # No date is written in this file. nixpkgs can write a day that does not
+      # exist, for example 2027-06-31. The check moves such a day back to the
+      # last day of the month.
+      #
+      # Set NIXPKGS_OVERRIDE (for example `github:NixOS/nixpkgs/nixos-26.05`)
+      # to run the check against another pin. Set DRY_RUN=1 to skip the issue.
+      - name: Check the NixOS release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUNBOOK_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/runbooks/nixos-node.md
+          WARN_DAYS: "45"
+        run: |-
+          set -euo pipefail
+          OUT="${GITHUB_OUTPUT:-/dev/stdout}"
+          fail() { echo "::error::$1" >&2; exit 1; }
+
+          override=()
+          if [ -n "${NIXPKGS_OVERRIDE:-}" ]; then
+            override=(--override-input nixpkgs "${NIXPKGS_OVERRIDE}")
+          fi
+          cfg='.#nixosConfigurations.node3.config'
+
+          release="$(nix eval --raw "${override[@]}" "${cfg}.system.nixos.release")" \
+            || fail "Cannot read the pinned release from the node3 configuration."
+          [[ "${release}" =~ ^[0-9]{2}\.[0-9]{2}$ ]] \
+            || fail "The pinned release '${release}' is not in the form YY.MM."
+          pinned="nixos-${release}"
+
+          os_release="$(nix eval --raw "${override[@]}" "${cfg}.environment.etc.os-release.text")" \
+            || fail "Cannot read os-release from the node3 configuration."
+          support_end="$(sed -n 's/^SUPPORT_END="\([0-9-]*\)"$/\1/p' <<< "${os_release}")"
+          [ -n "${support_end}" ] \
+            || fail "SUPPORT_END is missing from os-release of node3."
+
+          py='
+          import calendar, datetime, sys
+          y, m, d = map(int, sys.argv[1].split("-"))
+          end = datetime.date(y, m, min(d, calendar.monthrange(y, m)[1]))
+          today = datetime.datetime.now(datetime.timezone.utc).date()
+          print(end.isoformat(), (end - today).days)
+          '
+          parsed="$(python3 -c "${py}" "${support_end}")" \
+            || fail "Cannot parse SUPPORT_END '${support_end}'."
+          read -r support_end days_left <<< "${parsed}"
+
+          heads="$(git ls-remote --heads https://github.com/NixOS/nixpkgs 'refs/heads/nixos-[0-9][0-9].[0-9][0-9]')" \
+            || fail "Cannot list the nixpkgs branches."
+          tags="$(git ls-remote --tags https://github.com/NixOS/nixpkgs 'refs/tags/[0-9][0-9].[0-9][0-9]')" \
+            || fail "Cannot list the nixpkgs tags."
+          [ -n "${heads}" ] || fail "The list of nixpkgs branches is empty."
+          [ -n "${tags}" ] || fail "The list of nixpkgs release tags is empty."
+
+          newest=""
+          branches="$(sed -n 's#.*refs/heads/nixos-\([0-9][0-9]\.[0-9][0-9]\)$#\1#p' <<< "${heads}" | sort -rV)"
+          for rel in ${branches}; do
+            if grep -q "refs/tags/${rel}$" <<< "${tags}"; then newest="nixos-${rel}"; break; fi
+          done
+          [ -n "${newest}" ] || fail "No released nixpkgs branch found."
+
+          reason=""
+          if [ "$(printf '%s\n%s\n' "${pinned}" "${newest}" | sort -V | tail -n 1)" != "${pinned}" ]; then
+            reason="A newer NixOS release exists."
+          fi
+          if [ "${days_left}" -le "${WARN_DAYS}" ]; then
+            reason="${reason:+${reason} }Support for ${pinned} ends in ${days_left} days."
+          fi
+
+          echo "pinned=${pinned} newest=${newest} support_end=${support_end} days_left=${days_left}"
+          if [ -z "${reason}" ]; then
+            echo "No release bump due."
+            echo "warning=" >> "${OUT}"
+            exit 0
+          fi
+
+          title="NixOS release bump due: ${pinned} → ${newest}"
+          if [ "${days_left}" -lt 0 ]; then title="OVERDUE: ${title}"; fi
+          body="$(printf '%s\n\n%s\n%s\n%s\n\n%s' \
+            "${reason}" \
+            "- Pinned release: ${pinned}" \
+            "- Newest release: ${newest}" \
+            "- Support end of ${pinned}: ${support_end}" \
+            "Follow the release bump procedure: ${RUNBOOK_URL}")"
+
+          {
+            echo 'warning<<EOF_WARNING'
+            echo "> **${title}**"
+            echo ">"
+            echo "> ${reason} Support end of ${pinned}: ${support_end}. Procedure: ${RUNBOOK_URL}"
+            echo 'EOF_WARNING'
+          } >> "${OUT}"
+
+          if [ -n "${DRY_RUN:-}" ]; then echo "Dry run. Title: ${title}"; exit 0; fi
+
+          # The same pair, with or without the OVERDUE prefix, is one issue.
+          base="NixOS release bump due: ${pinned} → ${newest}"
+          count="$(gh issue list --repo "${REPO}" --state open --limit 200 --json title \
+            | jq --arg a "${base}" --arg b "OVERDUE: ${base}" \
+              '[.[] | select(.title == $a or .title == $b)] | length')"
+          if [ "${count}" -gt 0 ]; then
+            echo "An open issue exists for ${pinned} → ${newest}. Skip."
+            exit 0
+          fi
+          gh issue create --repo "${REPO}" --title "${title}" --body "${body}"
+
   build:
     name: Update flakes - Build ${{ matrix.name }}
     needs: update
@@ -106,7 +240,10 @@ jobs:
     needs:
       - update
       - build
-    if: ${{ needs.update.outputs.updated == 'true' }}
+      - release-check
+    # A failed release check must not block the flake update. The check job
+    # still fails and shows the error.
+    if: ${{ !cancelled() && needs.update.outputs.updated == 'true' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # Do not use GITHUB_TOKEN here. A pull request that GITHUB_TOKEN opens
@@ -142,8 +279,13 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DIFF_DIR: ${{ runner.temp }}/diffs
           BODY_FILE: ${{ runner.temp }}/pr-body.md
+          WARNING: ${{ needs.release-check.outputs.warning }}
         run: |-
           {
+            if [ -n "${WARNING}" ]; then
+              echo "${WARNING}"
+              echo ''
+            fi
             echo '## Run report'
             echo ''
             echo "${RUN_URL}"
