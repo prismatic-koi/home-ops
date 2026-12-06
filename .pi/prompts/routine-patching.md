@@ -47,6 +47,23 @@ Carve-outs that always require a human (i.e. show up here):
 If `.github/renovate/automerge.json5` changes, this list will drift — treat the
 config as the source of truth.
 
+## The flake.lock pull request is not a Renovate pull request
+
+The `update-flakes` workflow opens the pull request `chore(deps): update flake.lock` on the branch `flake-updates`. Its author is `app/prismatic-bot`, the same as Renovate. Identify it by this title or this branch.
+
+For this pull request, skip Step 3.2. Do not look for release notes. Do not look for `dep/*` labels. Do not apply the auto-merge rules.
+
+The closure diff of each host in the pull request body is the evidence. Put the closure diff in the `Evidence` cell of the findings table.
+
+Before a node runs NixOS, a merge changes nothing on the cluster.
+
+After a node runs NixOS, use the upgrade decision of #3760:
+
+- If the kernel, the initrd or the kernel modules change, drain and reboot the node.
+- If systemd or glibc changes, drain and reboot the node.
+- Do one node at a time.
+- If none of these change, do an in-place switch.
+
 ## Prerequisites
 
 - Familiarity with the repository structure (see `/AGENTS.md`)

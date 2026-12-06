@@ -28,6 +28,17 @@ kubernetes/cluster0/
 │   └── vars/          # Cluster variables and secrets
 ```
 
+The NixOS tree sits beside `kubernetes/`:
+
+```
+flake.nix              # Flake entry point. It defines the NixOS host configurations.
+flake.lock             # Pinned flake inputs. The `update-flakes` workflow updates it each week.
+nixos/machines/        # One file for each host, for example `node3.nix`.
+nixos/modules/         # Shared NixOS modules, and the README of the tree.
+```
+
+Read `nixos/modules/README.md` before you change the NixOS tree.
+
 ## Flux CD Patterns
 
 ### HelmRelease Resources
@@ -114,6 +125,8 @@ Always check all instances when reviewing updates.
 
 This repository uses `gh` for PR management:
 
+The author `app/prismatic-bot` is not always Renovate. See "The flake.lock pull request" below.
+
 ```bash
 # List PRs (Renovate's app handle in this repo)
 gh pr list --state open --author "app/prismatic-bot"
@@ -177,6 +190,19 @@ gh issue edit <number>
 The Renovate Dashboard issue contains checkboxes that trigger Renovate actions:
 - Creating all rate-limited PRs at once
 - Forcing Renovate to run again
+
+## The flake.lock pull request
+
+The `update-flakes` workflow opens a pull request each week. Its title is `chore(deps): update flake.lock`. Its branch is `flake-updates`. Its author is `app/prismatic-bot`, the same author as Renovate. This pull request is not a Renovate pull request. It has no release notes, no `dep/*` labels and no auto-merge rule.
+
+The closure diff of each host is the evidence for the decision. Do not use release notes as evidence for this pull request.
+
+Before a node runs NixOS, a merge of this pull request changes nothing on the cluster.
+
+After a node runs NixOS, use the upgrade decision of #3760:
+
+- If the kernel, the initrd, the kernel modules, systemd or glibc change, drain and reboot the node. Do one node at a time.
+- If none of these change, do an in-place switch.
 
 ## Update Strategy
 
