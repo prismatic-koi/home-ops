@@ -145,7 +145,7 @@ jobs:
             reason="A newer NixOS release exists."
           fi
           if [ "${days_left}" -le "${WARN_DAYS}" ]; then
-            reason="${reason:+${reason} }Support for ${pinned} ends in ${days_left} days or less."
+            reason="${reason:+${reason} }Support for ${pinned} ends in ${days_left} days."
           fi
 
           echo "pinned=${pinned} newest=${newest} support_end=${support_end} days_left=${days_left}"
