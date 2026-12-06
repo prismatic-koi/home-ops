@@ -14,3 +14,10 @@ area/renovate:
       - any-glob-to-any-file:
           - .github/renovate/**/*
           - .github/renovate.json5
+
+area/nixos:
+  - changed-files:
+      - any-glob-to-any-file:
+          - nixos/**
+          - flake.nix
+          - flake.lock

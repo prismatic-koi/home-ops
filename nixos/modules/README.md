@@ -67,9 +67,9 @@ sops-nix decrypts the secrets of a host when the host activates its
 configuration. A host decrypts only with the hybrid post-quantum age identity
 (`AGE-SECRET-KEY-PQ-1...`) in `/var/lib/sops-nix/key.txt`.
 
-### The bootstrap option: pre-seed a post-quantum identity at install
+### The bootstrap option: pre-seed a post-quantum identity during installation
 
-The install writes a hybrid identity into the key file of the new host. So
+The installation writes a hybrid identity into the key file of the new host. So
 the host can decrypt its secrets at its first boot, and k3s can join. The
 pinned sops-nix can decrypt with a hybrid identity.
 
@@ -80,7 +80,7 @@ The mechanism follows nixos-config #3540 and #3552:
 - The host configuration sets `sops.age.keyFile` and
   `sops.age.sshKeyPaths = [ ]`. It does not set `sops.age.generateKey`,
   because that option creates a classic key.
-- The install puts the identity into the `--extra-files` directory of
+- The installation puts the identity into the `--extra-files` directory of
   nixos-anywhere, at `var/lib/sops-nix/key.txt`. The file has mode `0600`.
   The `sops-nix` directory has mode `0700`.
 
@@ -105,7 +105,7 @@ Reason for the choice: the host can decrypt only the files under `nixos/`, and
 home-ops stays separate from nixos-config. #3761 gives the same reason for
 the removal of the shared cachix cache.
 
-### Install procedure for a new host
+### Installation procedure for a new host
 
 CAUTION: Do not commit the key file. This repository is public.
 
@@ -239,7 +239,7 @@ command from the root of the repository, on the operator machine.
 
 ### Rejected: the ssh host key through ssh-to-age
 
-Do not add an `ssh-to-age` recipient to `.sops.yaml`, at install or after the
+Do not add an `ssh-to-age` recipient to `.sops.yaml`, during installation or after the
 first boot. `ssh-to-age` converts the ed25519 ssh host key to a classic X25519
 recipient (`age1...`).
 
@@ -249,6 +249,6 @@ git history. An attacker can copy that ciphertext now and decrypt it later if
 X25519 is broken. A classic recipient reverses #4303, and it goes against
 nixos-config #3540.
 
-With openssh on, the sops-nix module adds the ed25519 host key to
+If openssh is enabled, the sops-nix module adds the ed25519 host key to
 `sops.age.sshKeyPaths` by default. So each machine file sets
 `sops.age.sshKeyPaths = [ ]`.

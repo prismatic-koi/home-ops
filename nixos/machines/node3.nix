@@ -50,8 +50,8 @@
   hardware.enableRedistributableFirmware = true;
 
   # sops-nix decrypts only with the hybrid post-quantum age identity in
-  # keyFile. The install pre-seeds that file (nixos/modules/README.md).
-  # Keep sshKeyPaths empty. With openssh on, sops-nix adds the ed25519 host
+  # keyFile. The installation pre-seeds that file (nixos/modules/README.md).
+  # Keep sshKeyPaths empty. If openssh is enabled, sops-nix adds the ed25519 host
   # key by default, and that key gives a classic X25519 identity. Do not set
   # generateKey: it creates a classic key.
   sops.age = {
