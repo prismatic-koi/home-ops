@@ -19,6 +19,13 @@
 #     config declares as required
 #   - kube-apiserver: read/write the node-state Secret (TS_KUBE_SECRET)
 #
+# EXPECTED DROPS (#4355): Hubble shows UDP POLICY_DENIED drops from this pod
+#   to private addresses on the WireGuard ports (41641 and 34053). They are
+#   not a fault. The UDP high-port rule excludes the private ranges on
+#   purpose. A tailnet peer on the LAN therefore does not get a direct path
+#   to this pod. That peer uses DERP or the public endpoint. Do not add a
+#   rule for the LAN to remove these drops.
+#
 # The tun device carries no policed traffic. Cilium enforces policy on the
 # pod's veth; a query that tailscaled decrypts and injects into tailscale0 is
 # delivered to blocky inside this netns and never crosses the veth.
