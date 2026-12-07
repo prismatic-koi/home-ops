@@ -184,6 +184,12 @@ spec:
             # CAP_NET_ADMIN. Do NOT add NET_RAW to make the legacy backend work.
             - name: TS_DEBUG_FIREWALL_MODE
               value: nftables
+            # Turn off the NAT-PMP, PCP and UPnP portmapper. The network
+            # policy drops its UDP 5351 and 1900 probes (#4355), so the
+            # probes cannot succeed. tailscale v1.106.4 reads this knob as
+            # disablePortMapperEnv in net/portmapper/portmapper.go.
+            - name: TS_DISABLE_PORTMAPPER
+              value: "true"
             - name: TS_AUTHKEY
               valueFrom:
                 secretKeyRef:
