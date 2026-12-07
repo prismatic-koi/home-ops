@@ -11,6 +11,15 @@ on:
       - flake.lock
       - "nixos/**"
       - .github/workflows/nix.yaml
+  # A push to main uploads the build to the binary cache.
+  push:
+    branches:
+      - main
+    paths:
+      - flake.nix
+      - flake.lock
+      - "nixos/**"
+      - .github/workflows/nix.yaml
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.number || github.ref }}
@@ -31,6 +40,23 @@ jobs:
 
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # Each machine that uses the cache trusts every path in it. So only a
+      # push to main gets the token and uploads. Every other run only reads
+      # from the cache, so an unmerged pull request cannot add a path to it.
+      - name: Use Cachix (read only)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: prismatic-koi-home-ops
+          skipPush: true
+
+      - name: Use Cachix (read and upload)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: prismatic-koi-home-ops
+          authToken: ${{ secrets.CACHIX_TOKEN }}
 
       - name: Run nix flake check
         run: nix flake check --print-build-logs
