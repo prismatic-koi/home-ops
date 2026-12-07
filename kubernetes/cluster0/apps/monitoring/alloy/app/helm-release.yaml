@@ -204,11 +204,12 @@ spec:
             }
             // The log directory of a static pod (kube-vip) has the config
             // hash in place of the pod UID. The UID of its mirror pod does
-            // not match a directory.
+            // not match a directory. The regex accepts only a 32-character
+            // lowercase hex hash, so a pod annotation cannot make the glob wider.
             rule {
               source_labels = ["__meta_kubernetes_pod_annotationpresent_kubernetes_io_config_hash", "__meta_kubernetes_pod_annotation_kubernetes_io_config_hash", "__meta_kubernetes_pod_container_name"]
               separator     = "/"
-              regex         = "true/(.*)"
+              regex         = "true/([0-9a-f]{32}/.*)"
               target_label  = "__path__"
               replacement   = "/var/log/pods/*$1/*.log"
             }
