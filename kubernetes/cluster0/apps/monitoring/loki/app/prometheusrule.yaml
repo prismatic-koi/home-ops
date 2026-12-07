@@ -64,8 +64,8 @@ spec:
 
         # Age-based discards (greater_than_max_sample_age, too_far_behind,
         # out_of_order). The in-cluster Alloy reads the pod log files and
-        # keeps its read positions on the node (#3901). So a restart of Alloy
-        # does not send old lines again, and a steady trickle of these
+        # keeps its read positions on the node (#3901). So a graceful restart
+        # of Alloy does not send old lines again, and a steady trickle of these
         # discards is not expected. A short burst can still occur, for
         # example after an outage or from a client outside the cluster. A
         # `> 0` floor on loki_discarded_samples_total flaps on any small
@@ -88,6 +88,6 @@ spec:
             severity: warning
           annotations:
             summary: "Loki is discarding a material fraction of ingested lines as too old/out-of-order"
-            description: "Loki has discarded more than 1% of received lines over the last 15 minutes due to age/ordering (reason={{ $labels.reason }}, tenant={{ $labels.tenant }}), current ratio {{ $value | humanizePercentage }}. `too_far_behind` / `greater_than_max_sample_age` / `out_of_order` at this scale suggest stream collapse from over-aggressive label rewriting (e.g. a bad Alloy pipeline stamping the same value on many pods) producing out-of-order timestamps that trip the ingester's window -- do NOT just raise limits; check discovered stream label cardinality in Loki first (see #3395 for prior art). The in-cluster Alloy keeps its read positions on the node (#3901), so a restart of Alloy does not send old lines again, and a steady trickle of age-based discards is not expected either. If discards continue below this ratio, read the Loki write-failure logs (`write operation failed`) to find the stream and the client that send old lines."
+            description: "Loki has discarded more than 1% of received lines over the last 15 minutes due to age/ordering (reason={{ $labels.reason }}, tenant={{ $labels.tenant }}), current ratio {{ $value | humanizePercentage }}. `too_far_behind` / `greater_than_max_sample_age` / `out_of_order` at this scale suggest stream collapse from over-aggressive label rewriting (e.g. a bad Alloy pipeline stamping the same value on many pods) producing out-of-order timestamps that trip the ingester's window -- do NOT just raise limits; check discovered stream label cardinality in Loki first (see #3395 for prior art). The in-cluster Alloy keeps its read positions on the node (#3901), so a graceful restart of Alloy does not send old lines again, and a steady trickle of age-based discards is not expected either. If discards continue below this ratio, read the Loki write-failure logs (`write operation failed`) to find the stream and the client that send old lines."
 
 

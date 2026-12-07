@@ -217,8 +217,8 @@ spec:
           // Read the kubelet log file of each container on this node.
           // loki.source.file keeps a read position for each file under
           // --storage.path, which is the alloy-data hostPath. So when Alloy
-          // restarts, it continues each file at its stored position, and it
-          // does not send the old lines of the file again.
+          // does a graceful restart, it continues each file at its stored
+          // position, and it does not send the old lines of the file again.
           //
           // tail_from_end = false: a file with no stored position starts at
           // its start. So Alloy sends every line of a new container, also of
@@ -226,10 +226,6 @@ spec:
           // the kubelet makes while Alloy is down. Do not set it to true:
           // then Alloy does not send the lines that a new file holds before
           // Alloy opens it.
-          //
-          // At the first start there is no positions file, so Alloy reads
-          // each file from its start one time. The 45m stage.drop in
-          // loki.process "normalise" stops the old lines of that re-read.
           //
           // The positions file stores the position of each file under the
           // path and the target labels of the file. If a change to
@@ -271,39 +267,6 @@ spec:
             // line, and keeps only <content> as the line. Keep this stage
             // first, because the stages below match on the content.
             stage.cri {}
-
-            // Drop a line that is more than 45m old when Alloy reads it. This
-            // stage absorbs the one-time re-read at the change to
-            // loki.source.file (#3901). At the first start there is no
-            // positions file, so Alloy reads each log file from its start.
-            // Loki discards a line that is more than 1h behind the newest
-            // line of its stream (max_chunk_age / 2), or older than
-            // reject_old_samples_max_age. Loki stores the other lines of the
-            // push but returns HTTP 400, and loki.write then counts every
-            // entry of the batch as dropped (reason ingester_error).
-            //
-            // 45m is the 1h Loki window minus about 10m, the longest time
-            // that loki.write retries one batch with its default settings.
-            // As a result, a line that passes this stage is still inside the
-            // Loki window when the push arrives.
-            //
-            // Cost: after an Alloy or Loki outage of more than 45m, Alloy
-            // drops the part of the backlog that is older than 45m.
-            //
-            // The contract PR of #3901 removes this stage after the restart
-            // check of #4060 passes: after an Alloy restart that follows the
-            // cutover on all 4 nodes, the new Alloy pods show no
-            // older_than_45m drops.
-            //
-            // Keep this stage directly after stage.cri. Before stage.cri, the
-            // entry timestamp is the time that Alloy read the line, so no
-            // line is old. If this stage moves below the zigbee2mqtt
-            // stage.match, a re-read failure line older than 45m increments
-            // that counter again.
-            stage.drop {
-              older_than          = "45m"
-              drop_counter_reason = "older_than_45m"
-            }
 
             // Pre-seed extracted[level] = "unknown" for every entry. The
             // regex/klog stages below will overwrite this if they extract
