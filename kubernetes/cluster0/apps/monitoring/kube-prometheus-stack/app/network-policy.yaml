@@ -59,7 +59,10 @@ spec:
 # Prometheus — Phase 3b full lockdown (#2945)
 # Pod label: app.kubernetes.io/name=prometheus (StatefulSet, 2 replicas)
 # Listens on: :9090 (http-web), :8080 (config-reloader)
-# Ingress from: intra-ns grafana :9090, intra-ns prometheus-operator :8080 (reload)
+# Ingress from: intra-ns grafana :9090, intra-ns prometheus-operator :8080 (reload),
+#   the API server :9090 (pods and Service proxy). CiliumNetworkPolicy
+#   prometheus-allow-kube-apiserver-ingress admits it, for the pods with
+#   app.kubernetes.io/instance=prometheus-kube-prometheus only.
 # Egress to: intra-ns alertmanager :9093, K8s API, every scrape target namespace
 # =============================================================================
 ---

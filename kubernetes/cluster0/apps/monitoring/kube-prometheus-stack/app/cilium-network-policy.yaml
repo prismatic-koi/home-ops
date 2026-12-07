@@ -38,6 +38,39 @@ spec:
             - port: "10250"
               protocol: TCP
 ---
+# CiliumNetworkPolicy: admit the API server proxy to Prometheus on :9090.
+#
+# A pods proxy or Service proxy call makes the API server dial the pod IP from
+# the host network namespace. If the pod runs on a different node, Cilium
+# gives the SYN the identity 7 (`reserved:kube-apiserver`,
+# `reserved:remote-node`). Without this rule, prometheus-default-deny drops
+# the SYN (#4347, #4348).
+#
+# - Do not add `remote-node`. That entity admits every host process on every
+#   other node.
+# - Do not add `host`. Cilium already admits the local host.
+# - Keep the `instance` label. It keeps prometheus-fleet-ingest-0 out of the
+#   rule. That pod serves /-/quit and remote write on :9090.
+# - 9090 is the container port. The proxy dials the pod IP, so no Service port
+#   translation occurs.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prometheus-allow-kube-apiserver-ingress
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/instance: prometheus-kube-prometheus
+  ingress:
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+---
 # CiliumNetworkPolicy: allow prometheus-operator egress to the K8s API server.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
