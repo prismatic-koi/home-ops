@@ -32,6 +32,11 @@ jobs:
   build:
     name: Nix - Build
     runs-on: ubuntu-latest
+    # Each machine that uses the cache trusts every path in it. So only a push
+    # to main uploads. The cachix environment holds CACHIX_TOKEN and admits
+    # main only. Every other run gets an empty name, which selects no
+    # environment, and only reads from the cache.
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'cachix' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,9 +46,8 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      # Each machine that uses the cache trusts every path in it. So only a
-      # push to main gets the token and uploads. Every other run only reads
-      # from the cache, so an unmerged pull request cannot add a path to it.
+      # Keep the if conditions of these two steps equal to the environment
+      # condition of the job.
       - name: Use Cachix (read only)
         if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
