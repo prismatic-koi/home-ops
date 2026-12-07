@@ -1,16 +1,6 @@
 {
   description = "NixOS configurations for the cluster0 k3s nodes";
 
-  # The public binary cache that CI fills. Nix uses these settings only if the
-  # user accepts the flake configuration (accept-flake-config), and the nix
-  # daemon accepts them from that user, for example through trusted-users.
-  nixConfig = {
-    extra-substituters = [ "https://prismatic-koi-home-ops.cachix.org" ];
-    extra-trusted-public-keys = [
-      "prismatic-koi-home-ops.cachix.org-1:k5zyaE/khw15PXCmbRhpbo0abev9/4fXkUhG2qxNP4Q="
-    ];
-  };
-
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 

@@ -17,40 +17,6 @@ node3 as the example. For another node, replace `node3`.
 Before a node runs NixOS, a merge of a `flake.lock` pull request changes
 nothing on the cluster. The operator deploys each change by hand.
 
-## The binary cache prompt
-
-`flake.nix` sets `nixConfig` for the public binary cache
-`prismatic-koi-home-ops` (#4331). CI fills the cache.
-
-If `accept-flake-config` is not `true` on the operator machine, each command
-that reads the flake stops at a prompt on a terminal. This includes `nh`,
-`nix build`, `nix flake check` and `nixos-anywhere --flake`. Nix asks two
-questions for `extra-substituters`, then the same two questions for
-`extra-trusted-public-keys`:
-
-```
-do you want to allow configuration setting 'extra-substituters' to be set to 'https://prismatic-koi-home-ops.cachix.org' (y/N)?
-do you want to permanently mark this value as trusted (y/N)?
-```
-
-Note: The progress line of `nh` can hide the prompt. If a command stops with
-no new output, it waits for an answer.
-
-To use the cache, do one of these steps:
-
-- Answer `y` to each of the four questions. Nix records the two answers in
-  `~/.local/share/nix/trusted-settings.json`, and it does not ask again.
-- Add `--accept-flake-config` to the `nh` or `nix` command. Nix then does not
-  ask.
-
-CAUTION: Do not answer `n` and then `y`. Nix then marks the value as
-untrusted permanently, and no later command uses the cache. To undo this,
-remove the entry from `~/.local/share/nix/trusted-settings.json`.
-
-If you answer `n` to each question, the command continues without the
-cache. Without a terminal, for example in CI, Nix does not ask. It logs
-`ignoring untrusted flake configuration setting` and continues.
-
 ## 1a. Routine update
 
 ### Read the pull request
@@ -119,8 +85,6 @@ Ubuntu server upgrades k3s on its own.
 
    The line must hold `@wheel`. Do not use `nix config show` on the node. It
    fails, because `nix-command` is not enabled there.
-4. If `nh` stops with no new output, it waits for an answer. See "The binary
-   cache prompt" above.
 
 ### Routine command
 
@@ -302,8 +266,6 @@ The first conversion was node3 (step 3 of #3760).
   so it does not work during the installation.
 - `nixos-anywhere` is not installed on the operator machine. Run it with
   `nix run github:nix-community/nixos-anywhere --`.
-- `nixos-anywhere --flake` can stop at the binary cache prompt. See "The
-  binary cache prompt" near the start of this runbook.
 
 ### The bandwidth incident of 2026-12-05
 
