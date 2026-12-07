@@ -314,6 +314,27 @@ Working in-tree examples: `coredns-allow-kube-apiserver` in
 `kubernetes/cluster0/apps/cert-manager/cert-manager/app/cilium-network-policy.yaml`.
 Prior occurrences: #2829 (external-dns), #2947 (cnpg), #3381 / #3382 (tailscale).
 
+### The API server proxy to Prometheus
+
+The API server pods proxy and Service proxy to Prometheus on :9090 reach both
+replicas. The CiliumNetworkPolicy `prometheus-allow-kube-apiserver-ingress` in
+`kubernetes/cluster0/apps/monitoring/kube-prometheus-stack/app/cilium-network-policy.yaml`
+admits this path (#4347).
+
+- The API server dials the pod IP from the host network namespace. If the pod
+  runs on a different node, Cilium on the pod node gives the SYN the identity 7
+  (`reserved:kube-apiserver`, `reserved:remote-node`). Without the rule,
+  `prometheus-default-deny` drops the SYN with `POLICY_DENIED` (#4348).
+- Cilium admits the local host. So without the rule, the proxy works only to
+  the replica on the node of the API server that serves the call. A call to
+  one replica does not prove that the rule works.
+- The rule names only the entity `kube-apiserver`, on TCP 9090. Do not add
+  `remote-node` or `host`.
+- The rule also selects `app.kubernetes.io/instance: prometheus-kube-prometheus`.
+  It does not select `prometheus-fleet-ingest-0`.
+- The Hubble UI hides this drop by default, because the flow has the label
+  `reserved:remote-node`. Use `hubble observe` through hubble-relay.
+
 ## Public DNS is opt-in (external-dns)
 
 external-dns publishes a public record **only** for an object that carries this
