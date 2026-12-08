@@ -294,7 +294,7 @@ spec:
       type: Recreate
     image:
       repository: grafana/grafana
-      tag: 13.3.2
+      tag: 13.4.0
     route:
       main:
         enabled: true
