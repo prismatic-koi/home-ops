@@ -6,7 +6,9 @@ on:
   # The nodes pin a stable release branch of nixpkgs, so an update moves only
   # inside that release. Weekly is enough.
   schedule:
-    - cron: 20 4 * * 0
+    # Saturday 04:00 NZDT, 03:00 NZST. The pull request is then ready before
+    # the Saturday morning patching.
+    - cron: 0 15 * * 5
   workflow_dispatch:
 
 concurrency:
