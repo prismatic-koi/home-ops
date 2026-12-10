@@ -19,5 +19,6 @@ area/nixos:
   - changed-files:
       - any-glob-to-any-file:
           - nixos/**
+          - kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml
           - flake.nix
           - flake.lock

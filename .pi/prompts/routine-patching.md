@@ -64,6 +64,10 @@ After a node runs NixOS, use the upgrade decision of #3760:
 - Do one node at a time.
 - If none of these change, do an in-place switch.
 
+For a NixOS server (node0, node1, node2), follow the subsection "A NixOS server: one etcd member at a time" of section 1a in `docs/runbooks/nixos-node.md`.
+
+Do not merge a k3s Renovate pull request while a NixOS server is down.
+
 ## Prerequisites
 
 - Familiarity with the repository structure (see `/AGENTS.md`)
