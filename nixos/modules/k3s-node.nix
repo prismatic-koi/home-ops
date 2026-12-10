@@ -90,7 +90,9 @@ in
           }
           flags=$(printf '%s\n' "$cmdline" | grep -oE '(^|[[:space:]])--[a-z0-9-]+' | sed 's/^[[:space:]]*//' | sort -u)
           for flag in $flags; do
-            if ! printf '%s\n' "$help" | grep -qE -e "(^|[[:space:],])$flag([[:space:],=]|$)"; then
+            # grep -q stops at the first match. With a pipe, printf then gets
+            # EPIPE, and pipefail reports a defined flag as not defined.
+            if ! grep -qE -e "(^|[[:space:],])$flag([[:space:],=]|$)" <<<"$help"; then
               echo "k3s-node: the flag $flag is not defined for 'k3s ${cfg.role}'. k3s stops at start with this flag." >&2
               exit 1
             fi

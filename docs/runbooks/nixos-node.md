@@ -425,6 +425,7 @@ the installation.
 | Machine files | `nixos/machines/node2.nix`, and the hardware file `nixos/machines/node2-hardware.nix`. The hardware file is a placeholder until step 11. |
 | Tailnet | `tag:ts-cp`. node2 advertises the route `10.87.42.2/32`. |
 | Longhorn | One disk at `/var/lib/longhorn/`. 25 replicas on 2026-12-09. |
+| `local-path` volumes | Two on 2026-12-10: the volumes of Prometheus replica 1 and Alertmanager replica 1. Step 8 deletes them. |
 | `--server` of node0 and node1 | `https://10.87.42.102:6443`, the address of node2. |
 
 ### Before you start
@@ -558,14 +559,64 @@ of node0 or node1 removes a member that runs.
    kubectl label node node2 node.home-ops/os=nixos
    ```
 
-8. Drain node2:
+8. Delete the `local-path` volumes on node2, and drain node2. The format
+   deletes the directory of a `local-path` volume, and a pod with such a
+   volume cannot start on another node. This step uses the procedure of step
+   6 of phase B in section 1c.
+   1. List the `local-path` volumes and the node of each volume:
 
-   ```bash
-   kubectl drain node2 --ignore-daemonsets --delete-emptydir-data
-   ```
+      ```bash
+      kubectl get pv -o json | jq -r '.items[]
+        | select(.spec.storageClassName == "local-path")
+        | [.spec.claimRef.namespace + "/" + .spec.claimRef.name,
+           (.spec.nodeAffinity.required.nodeSelectorTerms[].matchExpressions[].values | join(","))]
+        | @tsv'
+      ```
 
-   If node2 holds a `local-path` volume, do step 6 of phase B in section 1c
-   first. On 2026-12-09, no pod was pinned to node2.
+      On 2026-12-10, two volumes were on node2:
+
+      - `monitoring/prometheus-prometheus-kube-prometheus-db-prometheus-prometheus-kube-prometheus-1`
+      - `monitoring/alertmanager-prometheus-kube-prometheus-db-alertmanager-prometheus-kube-prometheus-1`
+
+      The `-0` replicas of Prometheus and Alertmanager run on node0 and keep
+      their data. The delete removes only the data of the `-1` replicas.
+   2. Cordon node2:
+
+      ```bash
+      kubectl cordon node2
+      ```
+
+   3. Delete each PVC that the list shows on node2. CAUTION: Run each delete
+      command one time only. A second run deletes the new PVC that the
+      StatefulSet creates.
+
+      ```bash
+      kubectl -n monitoring delete pvc --wait=false \
+        prometheus-prometheus-kube-prometheus-db-prometheus-prometheus-kube-prometheus-1
+      kubectl -n monitoring delete pvc --wait=false \
+        alertmanager-prometheus-kube-prometheus-db-alertmanager-prometheus-kube-prometheus-1
+      ```
+
+      Each PVC stays `Terminating` until the drain stops its pod. The PV has
+      the reclaim policy `Delete`, so Kubernetes deletes it with the PVC.
+   4. Drain node2:
+
+      ```bash
+      kubectl drain node2 --ignore-daemonsets --delete-emptydir-data
+      ```
+
+   5. Make sure that the StatefulSets made new PVCs, and that the `-1` pods
+      run on another node:
+
+      ```bash
+      kubectl -n monitoring get pvc
+      kubectl -n monitoring get pods -o wide \
+        prometheus-prometheus-kube-prometheus-1 alertmanager-prometheus-kube-prometheus-1
+      ```
+
+      Each new PVC must be `Bound`. Each pod must be `Running` on a node that
+      is not node2. Run the command of substep 1 again: it must show no
+      volume on node2.
 9. Boot the installer. This step starts the window. Use step 1 of "Two-pass
    remote installation of node3" in `nixos/modules/README.md`, with node2
    and its address:
