@@ -64,9 +64,16 @@ node, do this check before you deploy:
 kubectl get nodes -o wide
 ```
 
-Every server must already run the new k3s version or a later one. If a
-server runs an older version, merge and roll out the Renovate k3s pull
-request for the servers first. Then deploy the `flake.lock` update.
+Every Ubuntu server must already run the new k3s version or a later one. If
+an Ubuntu server runs an older version, merge and roll out the Renovate k3s
+pull request for the Ubuntu servers first. Then deploy the `flake.lock`
+update.
+
+A NixOS server (node2) gets k3s from the same `flake.lock` update as the
+NixOS agent (node3), so the Renovate pull request does not upgrade it.
+Deploy the update to the NixOS servers before the NixOS agents. The kubelet
+of an agent can connect to the API server of any server, so an agent must
+not run a newer k3s than a server.
 
 This rule ends when step 6 of #3760 converts the servers. After that, no
 Ubuntu server upgrades k3s on its own.
@@ -87,6 +94,31 @@ Ubuntu server upgrades k3s on its own.
 
    The line must hold `@wheel`. Do not use `nix config show` on the node. It
    fails, because `nix-command` is not enabled there.
+
+### A NixOS server: one etcd member at a time
+
+node0, node1 and node2 are etcd members, and etcd needs two of the three for
+quorum. A reboot of a server stops its etcd member. A switch that changes
+k3s (the package or the flags) restarts k3s, and so restarts its etcd
+member. While the cluster is mixed, `concurrency: 1` of `server-plan`
+covers only the Ubuntu servers. It does not see a NixOS server.
+
+CAUTION: Before you reboot a NixOS server, or switch it to a system with a
+k3s change, make sure that no other server restarts. Two servers down at
+the same time stop etcd and the API server.
+
+1. Make sure that no k3s upgrade of the system-upgrade-controller runs.
+   `server-plan` must show `COMPLETE` `True`, and no job must run:
+
+   ```bash
+   kubectl -n system-upgrade get plans,jobs
+   ```
+
+2. Do not merge a k3s pull request from Renovate until the NixOS server is
+   `Ready` again. A merge makes `server-plan` restart k3s on node0 and node1.
+3. Make sure that the other servers are `Ready`, and that etcd has three
+   members. Section 1d, "The etcd commands", gives the command that lists the
+   members.
 
 ### Routine command
 
