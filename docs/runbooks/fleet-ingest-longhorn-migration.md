@@ -227,19 +227,22 @@ PVC.
    kubectl -n monitoring port-forward pod/prometheus-fleet-ingest-0 19090:9090
    ```
 
-3. In the first shell, define the query function:
+3. In the first shell, define the query function. It counts the series
+   that have a sample in the day before a point. Devices are often offline,
+   so a shorter window can find no sample.
 
    ```bash
    fleet_count() {
      curl -fsS http://127.0.0.1:19090/api/v1/query \
-       --data-urlencode 'query=count({__name__=~".+"})' \
+       --data-urlencode 'query=count(last_over_time({__name__=~".+"}[1d]))' \
        --data-urlencode "time=$1" \
        | jq -r '.data.result[0].value[1] // "NO DATA"'
    }
    ```
 
-4. Record a point 45 days ago, and the number of series at that point. The
-   point is older than 30 days and younger than the 90-day retention.
+4. Record a point 45 days ago, and the number of series in the day before
+   that point. The point is older than 30 days and younger than the 90-day
+   retention.
 
    ```bash
    T_OLD=$(( $(date +%s) - 45 * 86400 ))
@@ -247,8 +250,9 @@ PVC.
    echo "T_OLD=$T_OLD BASELINE_OLD=$BASELINE_OLD"
    ```
 
-   `BASELINE_OLD` must be a number. If it is `NO DATA`, stop and find the
-   cause.
+   `BASELINE_OLD` must be a number. If it is `NO DATA`, no device sent
+   data in that day. Run `T_OLD=$(( T_OLD - 86400 ))`, then run the last
+   two commands again.
 5. Record the rejected samples so far:
 
    ```bash
@@ -309,8 +313,9 @@ kubectl -n monitoring delete pvc fleet-ingest-tsdb-longhorn
 
 The stop starts here. Record the time.
 
-1. Record a point 10 minutes ago, and the number of series at that point.
-   This point is in the head and the WAL, not in a block.
+1. Record a point 10 minutes ago, and the number of series in the day
+   before that point. The end of that day is in the head and the WAL, not
+   in a block.
 
    ```bash
    T_HEAD=$(( $(date +%s) - 600 ))
@@ -437,7 +442,8 @@ If the phase is `Failed`:
 
 - If the log starts with `STOP: ... lock exists`, do "Rollback, case A".
   Prometheus then opens the TSDB on the `local-path` volume and repairs it
-  from the WAL. Then start again at step 4.
+  from the WAL. Case A deletes the temporary PVC, so start again at step
+  3.
 - If `diff` shows a difference, delete the copy pod and do step 5 again.
   If it fails a second time, do "Rollback, case A".
 
@@ -599,13 +605,20 @@ go to step 10.
 
    The first value must be equal to or more than the second value. A late
    sample from a writer can add a series.
-5. Wait 5 minutes. Then make sure that new samples arrive:
+5. Make sure that new samples arrive. This check needs a device that runs
+   Alloy and is online, for example the machine that you use. Wait 5
+   minutes after step 7. Then count the series with a sample in the last 5
+   minutes:
 
    ```bash
-   fleet_count "$(date +%s)"
+   curl -fsS http://127.0.0.1:19090/api/v1/query \
+     --data-urlencode 'query=count({__name__=~".+"})' \
+     | jq -r '.data.result[0].value[1] // "NO DATA"'
    ```
 
-   The output must be a number, not `NO DATA`.
+   The output must be a number. If it is `NO DATA`, make sure that a
+   device is online. Then do this check again. `NO DATA` with no device
+   online is not a failure.
 6. Read the rejected samples since the start:
 
    ```bash
@@ -809,7 +822,15 @@ after step 7. The writers do not send them again.
    StatefulSet again, and the pod starts again on the same PVC.
 9. Keep the Longhorn volume until you know the cause of the failure. Then
    set the reclaim policy of `NEW_PV` to `Delete`, and Longhorn deletes the
-   volume.
+   volume. If `NEW_PV` is `Available` (a rollback between steps 6.6 and
+   6.7), the policy has no effect. In that case, delete the PV:
+
+   ```bash
+   kubectl delete pv "$NEW_PV"
+   kubectl -n longhorn-system get volumes.longhorn.io "$NEW_PV"
+   ```
+
+   If the Longhorn volume still exists, delete it in the Longhorn UI.
 
 ## References
 
