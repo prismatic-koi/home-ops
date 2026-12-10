@@ -85,6 +85,11 @@ Ubuntu server upgrades k3s on its own.
 2. Use the ssh alias, `ben@node3`. Do not use a raw IP address. The operator
    ssh config sets the identity file for the alias. A raw IP address needs an
    ssh agent that holds the key.
+
+   The alias must point at the current tailnet address of the node. A
+   reinstalled node gets a new tailnet address, and the old alias then fails
+   with `No route to host`. Ask the nixos-config coordinator to change the
+   alias. Do not edit the ssh config by hand.
 3. A node that you install from `main` trusts `ben` from its first boot, so
    `nh` works on its first apply. To read the setting on a node:
 
@@ -125,6 +130,11 @@ the same time stop etcd and the API server.
    settle. Then drain the next node.
 
 ### Routine command
+
+The commands in this section use `node3` as the example. Each command takes
+the host name of the node that you update. For a server (node0, node1 or
+node2), do "A NixOS server: one etcd member at a time" before the reboot
+path.
 
 From the second apply on, use `nh`. It builds on the operator machine and
 copies the closure to the node. Before it asks, it shows the `dix` package
@@ -172,6 +182,21 @@ the node during a reboot.
 
    Make sure that you drain the node that you deploy to. Read the name
    again before you run the command.
+
+   `kubectl drain` cordons the node first. A separate `kubectl cordon` is
+   not necessary.
+
+   The drain can pause on the Longhorn instance-manager pod. Each
+   instance-manager has a PodDisruptionBudget that allows 0 disruptions while
+   the node runs attached engines. With `node-drain-policy` set to
+   `block-if-contains-last-replica`, Longhorn releases the budget when the
+   node holds no last replica of a volume. Then the drain finishes.
+
+   If the drain does not finish, make sure that every volume is `healthy`,
+   with replicas on other nodes. Do not change `node-drain-policy`.
+
+   A pod with a `local-path` volume on the node stays `Pending` from the
+   drain until the uncordon. This is expected.
 3. Reboot the node:
 
    ```bash
@@ -192,6 +217,19 @@ the node during a reboot.
    kubectl get node node3
    ```
 
+   The node is `Ready` about one minute before `cilium`, `cilium-envoy` and
+   `alloy` are ready on it. Before the uncordon, make sure that every
+   DaemonSet is ready on all nodes. This command must print nothing:
+
+   ```bash
+   kubectl get ds -A --no-headers | awk '$3!=$5 || $3!=$7'
+   ```
+
+   For a NixOS server, also make sure that etcd has three members, all with
+   `learner=false`, and that kube-vip on the server joined the leader
+   election. Section 1d gives the checks: "The etcd commands", and the log
+   and lease checks of step 16.
+
 6. Uncordon the node:
 
    ```bash
@@ -203,6 +241,17 @@ the node during a reboot.
    ```bash
    kubectl -n longhorn-system get volumes.longhorn.io
    ```
+
+   After the reboot of a node with replicas, the volumes are `degraded`
+   until Longhorn rebuilds the replicas of the node. On 2026-12-11, all 25
+   volumes were `degraded` after the reboot of node3. The rebuild took about
+   20 minutes. To follow the rebuild, run:
+
+   ```bash
+   watch kubectl -n longhorn-system get volumes.longhorn.io
+   ```
+
+   Do not drain or reboot another node until all volumes are `healthy`.
 
 ### Troubleshooting: the activation fails
 
@@ -849,7 +898,10 @@ of node0 or node1 removes a member that runs.
        ```
 
        headscale approves the route `10.87.42.2/32` automatically.
-    7. Update the ssh alias of node2 if its tailnet IP changed.
+    7. The tailnet IP of a reinstalled node changes. On 2026-12-11, node2
+       changed from `100.64.0.12` to `100.64.0.13`. The old ssh alias then
+       fails with `No route to host`. Do not edit the ssh config by hand.
+       Ask the nixos-config coordinator to change the ssh alias of node2.
 19. Make sure that every Longhorn volume reports `healthy`:
 
     ```bash
