@@ -50,13 +50,15 @@
 #   * Longhorn can corrupt a Prometheus WAL after an ungraceful stop, for
 #     example during a replica rebuild (#3045). The corruption puts the
 #     recent samples in the WAL at risk, and stops the WAL truncation.
+#     Size retention counts the growing WAL, and deletes the oldest blocks.
 #   * The HA pair runs two replicas that scrape the same targets. If one
 #     node is lost, the other replica holds a full copy. So for the HA pair,
 #     Longhorn adds the WAL risk and no availability (#3046).
-#   * This instance runs one replica. It holds the only copy of up to 90
-#     days of fleet data, and no remote write goes out of it. A node loss
-#     on `local-path` deletes all 90 days. This instance accepts the WAL
-#     risk of Longhorn to remove that loss.
+#   * This instance runs one replica, and no remote write goes out of it.
+#     On `local-path`, a node loss deletes all 90 days, and no backup
+#     covers the volume. This instance accepts the WAL risk of Longhorn to
+#     remove that loss. The weekly Longhorn backup (`friday-backup`) also
+#     keeps a copy on NAS0.
 # Do not change this to `local-path` to match the HA pair.
 #
 # A change of `storageClassName` does not move the data. The operator

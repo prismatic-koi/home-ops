@@ -30,7 +30,7 @@ is the rollback.
 | Versions | prometheus-operator `v0.95.2`. Prometheus `v3.16.0`. Kubernetes `v1.36.7+k3s1` on node0 and node1, `v1.36.6+k3s1` on node2. |
 | Flux | Kustomization `flux-system/cluster-apps-prometheus-fleet-ingest`, interval 30m. |
 | Writers | Alloy on roaming devices, `prometheus.remote_write` over the tailnet, with the default `wal` and `queue_config` settings (nixos-config `modules/services/alloy/default.nix`). |
-| Readers | The Grafana datasource `Prometheus (Fleet Ingest)`, and tools that query `ts-metrics-ingest`. They get errors during the stop. |
+| Readers | The Grafana datasource `Prometheus (Fleet Ingest)`, and tools that query `ts-metrics-ingest`. They get errors during the stop. The Grafana alert rule `prism-spawn-budget-95` queries this datasource from 08:00 to 09:00 NZ time, with `execErrState: Error`. A stop in that window sends an error email. |
 
 ## How the parts behave
 
@@ -132,7 +132,8 @@ less than 5 minutes at the current size.
 3. Stop Prometheus, copy, move the PVC name, and start Prometheus (steps 4
    to 7). Flux stays suspended until step 9.
 4. Do the checks (step 8). Then resume Flux (step 9).
-5. Delete the `local-path` volume (step 10), only after the checks pass.
+5. Delete the `local-path` volume (step 10), only after the checks pass
+   and the first WAL checkpoint on Longhorn is complete.
 
 Obey these rules:
 
@@ -154,6 +155,8 @@ Obey these rules:
     -o custom-columns=NAME:.metadata.name,ROBUSTNESS:.status.robustness
   ```
 
+- Plan the stop (steps 4 to 7) outside 08:00 to 09:00 NZ time. See the
+  "Readers" row in the facts.
 - You need `kubectl`, `flux`, `curl` and `jq`.
 - Run all steps in one shell. The steps use shell variables. Write down
   each value that a step tells you to record. If the shell stops, set the
@@ -170,9 +173,9 @@ Obey these rules:
    flux reconcile kustomization cluster-apps-prometheus-fleet-ingest --with-source
    ```
 
-3. The operator deletes the StatefulSet and creates it again. Wait until
-   the new StatefulSet has the new class, then wait until the pod is ready.
-   The old StatefulSet also has a ready pod, so do not change the order.
+3. The operator deletes the StatefulSet and creates it again. First, wait
+   until the new StatefulSet has the new class. Then wait until the pod is
+   ready. The old StatefulSet also has a ready pod, so keep this order.
 
    ```bash
    until [ "$(kubectl -n monitoring get statefulset prometheus-fleet-ingest \
@@ -202,9 +205,10 @@ Obey these rules:
    The output must be
    `local-path pvc-d2099a86-352e-4c91-b8d5-baa7ce234512`.
 
-Rollback: if the pod does not start, revert the pull request. The operator
-creates the StatefulSet again with the `local-path` template. The pod uses
-the same PVC.
+Rollback: if the pod does not start, revert the change of
+`storageClassName` in `prometheus.yaml`. The operator creates the
+StatefulSet again with the `local-path` template. The pod uses the same
+PVC.
 
 ### Step 2. Record the baseline and protect the `local-path` volume
 
@@ -334,7 +338,7 @@ The stop starts here. Record the time.
    kubectl -n monitoring wait --for=delete pod/prometheus-fleet-ingest-0 --timeout=11m
    ```
 
-5. Make sure that the three stops are in place:
+5. Make sure that the three blocks are in place:
 
    ```bash
    kubectl -n flux-system get kustomization cluster-apps-prometheus-fleet-ingest \
@@ -349,7 +353,7 @@ Rollback: see "Rollback, case A".
 
 ### Step 5. Copy the TSDB
 
-1. Create the copy pod. The namespace prints a Pod Security warning,
+1. Create the copy pod. The API server returns a Pod Security warning,
    because the pod runs as root. The warning is expected. The namespace
    does not enforce the policy.
 
@@ -409,7 +413,7 @@ Rollback: see "Rollback, case A".
    EOF
    ```
 
-2. Wait until the pod stops, then read its log:
+2. Wait until the pod stops. Then read its log:
 
    ```bash
    while :; do
@@ -613,12 +617,12 @@ go to step 10.
 7. Make sure that the WAL replay found no corruption:
 
    ```bash
-   curl -fsS http://127.0.0.1:19090/metrics \
-     | grep -E '^prometheus_tsdb_(wal_corruptions_total|compactions_failed_total|checkpoint_creations_failed_total) '
+   curl -fsS http://127.0.0.1:19090/metrics | grep '^prometheus_tsdb_wal_corruptions_total '
    ```
 
-   Each value must be `0`. Longhorn can corrupt a Prometheus WAL (#3045).
-   No alert watches the TSDB of this instance, so read these counters here.
+   The value must be `0`. Longhorn can corrupt a Prometheus WAL (#3045).
+   No alert watches the TSDB of this instance, so read this counter here.
+   Step 10.1 reads the checkpoint counters later.
 
 ### Step 9. Resume Flux
 
@@ -648,14 +652,29 @@ deletes the old copy of the data. After this step, no rollback to the
 Do this step before step 6 of #3760. The local-path provisioner needs
 node0 to delete the directory.
 
-1. Set the reclaim policy of the Longhorn PV back to `Delete`, the policy
+1. Make sure that the first WAL checkpoint on the Longhorn volume is
+   complete. In #3045, a corrupt WAL segment showed only when the
+   checkpoint read it. On 2026-12-11, the instance made a checkpoint about
+   every 6 hours. So wait some hours after step 7. If the port-forward
+   stopped, open it again (step 7.3).
+
+   ```bash
+   curl -fsS http://127.0.0.1:19090/metrics \
+     | grep -E '^prometheus_tsdb_(checkpoint_creations_total|checkpoint_creations_failed_total|compactions_failed_total) '
+   ```
+
+   `prometheus_tsdb_checkpoint_creations_total` must be `1` or more. The
+   two failure counters must be `0`. If a failure counter is more than
+   `0`, do not continue. Do "Rollback, case B". The rollback loses the
+   samples since step 7.
+2. Set the reclaim policy of the Longhorn PV back to `Delete`, the policy
    of the StorageClass:
 
    ```bash
    kubectl patch pv "$NEW_PV" -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
    ```
 
-2. Set the reclaim policy of the `local-path` PV to `Delete`. The
+3. Set the reclaim policy of the `local-path` PV to `Delete`. The
    local-path provisioner then deletes the directory on node0 and the PV.
 
    ```bash
@@ -663,7 +682,7 @@ node0 to delete the directory.
    kubectl wait --for=delete pv/"$OLD_PV" --timeout=5m
    ```
 
-3. Make sure that no `local-path` volume of fleet-ingest is left:
+4. Make sure that no `local-path` volume of fleet-ingest is left:
 
    ```bash
    kubectl get pv -o json | jq -r '.items[]
@@ -785,9 +804,9 @@ after step 7. The writers do not send them again.
    flux resume kustomization cluster-apps-prometheus-fleet-ingest
    ```
 
-8. Revert the pull request, so that the template uses `local-path` again.
-   The operator creates the StatefulSet again, and the pod starts again on
-   the same PVC.
+8. Revert the change of `storageClassName` in `prometheus.yaml`, so that
+   the template uses `local-path` again. The operator creates the
+   StatefulSet again, and the pod starts again on the same PVC.
 9. Keep the Longhorn volume until you know the cause of the failure. Then
    set the reclaim policy of `NEW_PV` to `Delete`, and Longhorn deletes the
    volume.
