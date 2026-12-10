@@ -784,6 +784,38 @@ of node0 or node1 removes a member that runs.
     3. Make sure that systemd-boot is first in the firmware boot order. Run
        `sudo bootctl status`. The first entry in the list of boot loaders in
        EFI variables must be `Linux Boot Manager`. node2 has no `efibootmgr`.
+    4. Optional: remove the Ubuntu boot leftovers from the ESP. The
+       installation keeps the ESP, so the ESP still holds the Ubuntu boot
+       loader, and the firmware still has an `Ubuntu` boot entry. The
+       leftovers do not stop a boot. If the `Linux Boot Manager` entry is
+       lost, the firmware can start the `Ubuntu` entry. GRUB then looks for
+       the old root filesystem and stops at the `grub rescue>` prompt.
+       Replace `<host>` with the name of the node. node2 has no
+       `efibootmgr`, and `nix-command` is not enabled on it, so the commands
+       get `efibootmgr` from nixpkgs.
+       1. List the boot entries. Read the number of the `Ubuntu` entry from
+          the list. Do not use a fixed number. The number is `0000` on node2.
+          ```bash
+          ssh <host> "sudo nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#efibootmgr -c efibootmgr"
+          ```
+       2. Delete the `Ubuntu` entry. Replace `0000` with the number from the
+          list.
+          ```bash
+          ssh <host> "sudo nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#efibootmgr -c efibootmgr -b 0000 -B"
+          ```
+       3. Remove the Ubuntu files.
+          ```bash
+          ssh <host> 'sudo rm -r /boot/EFI/ubuntu /boot/EFI/BOOT/fbx64.efi /boot/EFI/BOOT/mmx64.efi'
+          ```
+       4. Check the result.
+          ```bash
+          ssh <host> 'sudo find /boot/EFI -maxdepth 2; sudo bootctl status 2>/dev/null | grep -E "Title|File"'
+          ```
+       Do not remove `/boot/EFI/BOOT/BOOTX64.EFI`. It is systemd-boot after
+       the installation. Do not remove the PXE entries of the firmware. On
+       node2, they are `Boot0003` and `Boot0004`.
+       The expected result: `Linux Boot Manager` is first in `BootOrder`,
+       and `/boot/EFI` holds no `ubuntu` folder. A restart is not necessary.
 14. Make sure that etcd has three members again. k3s on node2 joins through
     the VIP. k3s adds the new member as a learner, and promotes it when the
     member has the data. List the etcd members. The list must hold three
