@@ -48,7 +48,9 @@ route that serves `tcp:6443`.
 
 The host registers under the `tag:ts-cp` tag. The tag rides on the preauth key,
 not on `--advertise-tags`. headscale 0.28+ rejects a registration that uses a
-preauth key and also passes `--advertise-tags`. Mint the key first:
+preauth key and also passes `--advertise-tags`. Mint the key first. The tags `tag:ts-cp` and `tag:ts-node` belong to the
+headscale user `homeops`. `<user-id>` is the numeric ID of `homeops` from
+`headscale users list` (ID 2 on 2026-12-11):
 
 ```bash
 headscale preauthkeys create --user <user-id> --tags tag:ts-cp --reusable
@@ -80,7 +82,8 @@ Each flag is load-bearing:
 
 ## The `tailscale up` invocation — node3
 
-Mint a preauth key that carries `tag:ts-node`:
+Mint a preauth key that carries `tag:ts-node`. Use the user `homeops`, as for
+`tag:ts-cp`:
 
 ```bash
 headscale preauthkeys create --user <user-id> --tags tag:ts-node --reusable

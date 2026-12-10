@@ -108,7 +108,7 @@ k3s change, make sure that no other server restarts. Two servers down at
 the same time stop etcd and the API server.
 
 1. Make sure that no k3s upgrade of the system-upgrade-controller runs.
-   `server-plan` must show `COMPLETE` `True`, and no job must run:
+   `server-plan` must show `COMPLETE` `True`, and no job runs:
 
    ```bash
    kubectl -n system-upgrade get plans,jobs
@@ -119,6 +119,10 @@ the same time stop etcd and the API server.
 3. Make sure that the other servers are `Ready`, and that etcd has three
    members. Section 1d, "The etcd commands", gives the command that lists the
    members.
+4. Before step 5 and step 6 of #3760, read #4161 and the phase B incident
+   comment of #3760. One lesson of #4161: a drain directly after an uncordon
+   sent most pods to one node. After you uncordon a node, wait until the pods
+   settle. Then drain the next node.
 
 ### Routine command
 
@@ -279,7 +283,7 @@ Worked example: #4327 and its pull request #4329 moved the flake from
 decision for node3 was reboot, because the kernel build, the initrd, the
 kernel modules, systemd and glibc changed.
 
-## 1c. Installation of a new node
+## 1c. Installation of an agent
 
 This procedure covers the agent role only. For a server host, use section 1d.
 Section 1d refers to some parts of this section.
@@ -295,9 +299,16 @@ The first conversion was node3 (step 3 of #3760).
 - The machine file for the host must hold the admin user, the hardware
   configuration, and the boot setting
   `boot.loader.efi.canTouchEfiVariables = true`.
-- The installer has no tailscale. Use the LAN address of the host and pass
-  the key with `-i`. The ssh alias for the host points at the tailnet address,
-  so it does not work during the installation.
+- The installer has no tailscale. The ssh alias for the host points at the
+  tailnet address, so it does not work during the installation. Use the LAN
+  address of the host in each `nixos-anywhere` command and each `ssh root@`
+  command. A raw address gets no identity file from the ssh config. So add
+  `-i <identity file>` to each command, or use an ssh agent that holds the key.
+  This command shows the identity file of the alias:
+
+  ```bash
+  ssh -G <alias> | grep -E '^(hostname|identityfile) '
+  ```
 - `nixos-anywhere` is not installed on the operator machine. Run it with
   `nix run github:nix-community/nixos-anywhere --`.
 
@@ -398,9 +409,10 @@ come from the node3 installation:
 - The installation formatted both partitions: the root partition
   (`mkfs.ext4 -L nixos`) and the ESP (`mkfs.fat -F 32 -n boot`). The ESP
   format removed the Ubuntu GRUB files. No boot-entry problem occurred.
-- After the first boot, make sure that `efibootmgr` shows the systemd-boot
-  entry first. If the box stops at a GRUB prompt, select the Linux Boot
-  Manager entry in the firmware menu.
+- After the first boot, run `sudo bootctl status`. The first entry in the
+  list of boot loaders in EFI variables must be `Linux Boot Manager`. If the
+  box stops at a GRUB prompt, select the Linux Boot Manager entry in the
+  firmware menu.
 - If Cilium runs, make sure that its agent log on the node has no
   `iptables match socket is not available`.
 
@@ -509,7 +521,7 @@ To remove the etcd member of node2, delete its Node object:
 kubectl delete node node2
 ```
 
-When the Node object of an etcd server is deleted, k3s removes the etcd member
+When you delete the Node object of an etcd server, k3s removes the etcd member
 of that server. The command returns after the removal.
 
 CAUTION: Read the node name again before you run the delete command. A delete
@@ -657,8 +669,23 @@ of node0 or node1 removes a member that runs.
    nixos-anywhere --phases kexec --flake .#node2 <user>@10.87.42.102
    ```
 
+   Use the LAN address, and add `-i <identity file>` if no ssh agent holds
+   the key. Without the key, the command loops in `ssh-copy-id` with
+   `Permission denied (publickey)`. This command shows the identity file of
+   the alias: `ssh -G node2 | grep -E '^(hostname|identityfile) '`.
+
    k3s, etcd and kube-vip stop on node2. If node2 held the VIP, the VIP moves
    to node0 or node1 after some seconds.
+
+   After the kexec, node2 does not answer ping, and the ssh alias `node2`
+   hangs. This is correct: the alias uses the tailnet address, and the
+   installer has no tailscale. Two checks prove that the installer runs:
+   1. UniFi shows the MAC address of node2 with the hostname `nixos-installer`.
+   2. This command prints `nixos-installer`:
+
+      ```bash
+      ssh -i <identity file> root@10.87.42.102 hostname
+      ```
 10. Remove the etcd member of node2. Use the commands in "The etcd commands":
     1. List the etcd members. The list must hold three members. The member
        of node2 has the peer URL `https://10.87.42.102:2380`.
@@ -673,7 +700,7 @@ of node0 or node1 removes a member that runs.
        ```
 
     Do this step after the kexec, not before it. If k3s runs on the host when
-    its member is removed, etcd on the host writes a tombstone file. k3s then
+    you remove its member, etcd on the host writes a tombstone file. k3s then
     tries to join again through its `--server` address.
 11. Format the disk, and get the hardware configuration. Use steps 2 and 3 of
     "Two-pass remote installation of node3" in `nixos/modules/README.md`, with
@@ -686,7 +713,7 @@ of node0 or node1 removes a member that runs.
          -l longhornnode=node2 --no-headers | wc -l
        ```
 
-    2. Log in to the installer: `ssh root@10.87.42.102`.
+    2. Log in to the installer: `ssh -i <identity file> root@10.87.42.102`.
     3. Run `lsblk -f /dev/nvme0n1`. Make sure that the disk has the layout in
        "Facts about node2": `nvme0n1p1` is the `vfat` ESP, and `nvme0n1p2` is
        the `ext4` root. If the layout is different, stop. Do not format.
@@ -696,7 +723,8 @@ of node0 or node1 removes a member that runs.
        with the output. Commit the file in a pull request. Merge the pull
        request before step 12.
 12. Install NixOS and restart node2. Use README steps 4 and 5, with
-    `--flake .#node2 root@10.87.42.102`.
+    `--flake .#node2 root@10.87.42.102`. Add `-i <identity file>` to the
+    `nixos-anywhere` command if no ssh agent holds the key.
 13. After the first boot, do these steps from the LAN:
     1. Remove the old host key: `ssh-keygen -R 10.87.42.102`.
     2. Log in as `ben`: `ssh ben@10.87.42.102`.
@@ -734,7 +762,7 @@ of node0 or node1 removes a member that runs.
 
     These two checks do not prove that kube-vip on node2 works. node0 or node1
     can hold the VIP, and the pod stays `Running` when kube-vip cannot reach
-    the API server. So make sure that kube-vip on node2 takes part in the
+    the API server. So make sure that kube-vip on node2 is in the
     leader election:
 
     ```bash
@@ -766,8 +794,9 @@ of node0 or node1 removes a member that runs.
 18. Register node2 in headscale. The installation removed the tailscale state
     of node2. Run each `headscale` command in the headscale pod, as in
     `docs/runbooks/tailnet-control-plane-access.md`:
-    1. Mint a preauth key with the tag `tag:ts-cp`. `<user-id>` is the
-       numeric ID from `headscale users list`:
+    1. Mint a preauth key with the tag `tag:ts-cp`. The tag belongs to the
+       headscale user `homeops`. `<user-id>` is the numeric ID of `homeops`
+       from `headscale users list` (ID 2 on 2026-12-11):
 
        ```bash
        kubectl -n networking exec statefulset/headscale -- \

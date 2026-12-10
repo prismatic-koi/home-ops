@@ -56,11 +56,12 @@ the node name, so both processes act as the holder, and both announce the VIP.
 declares it as a sops-nix secret. `services.k3s.tokenFile` points at the path
 of the secret, `/run/secrets/k3s-token`.
 
-The value in the file is the placeholder `placeholder-replace-before-step-3`.
-k3s cannot join the cluster with this value. Replace the placeholder before
-you install node3.
+The value in the file is the real k3s join token of the cluster. The file
+holds it encrypted: the value is an `ENC[...]` string, and sops decrypts it
+on the host at activation. #4322 replaced the earlier placeholder. Replace the
+token again only when the cluster token changes.
 
-### Replace the placeholder token
+### Replace the token
 
 CAUTION: Do not write the token to a file in the repository. Do not put the
 token on a command line. This repository is public.
@@ -149,8 +150,7 @@ Step 3 of #3760 uses this procedure:
    other sops file under `nixos/`.
 5. Make sure that each of these files holds the recipient of the host:
    `grep -cF "$(age-keygen -y <key file>)" <sops file>` must give `1`.
-6. If `k3s-token` holds the placeholder, replace it. See "Replace the
-   placeholder token" above.
+6. If the cluster token changed, replace it. See "Replace the token" above.
 7. Merge the change.
 8. Install the host. Use the procedure in "Two-pass remote installation of
    node3" below.
@@ -170,6 +170,16 @@ The operator machine must reach `10.87.42.103` on the LAN. The installer has
 no tailscale, so the tailnet path to node3 is not available during the
 installation.
 
+Use the LAN address in each `nixos-anywhere` command and each `ssh root@`
+command. The ssh alias of the node points at its tailnet address, and the
+installer has no tailscale. A raw address gets no identity file from the ssh
+config. So add `-i <identity file>` to each command, or use an ssh agent that
+holds the key. This command shows the identity file of the alias:
+
+```bash
+ssh -G <alias> | grep -E '^(hostname|identityfile) '
+```
+
 In the commands, `nixos-anywhere` is
 `nix run github:nix-community/nixos-anywhere --`. Run each `nixos-anywhere`
 command from the root of the repository, on the operator machine.
@@ -184,6 +194,12 @@ command from the root of the repository, on the operator machine.
    as this user, with `sudo`. node3 then runs a NixOS installer in RAM. The
    disk does not change. If the installer fails, power cycle node3. node3
    then boots Ubuntu again.
+
+   After the kexec, node3 does not answer ping, and the ssh alias hangs.
+   This is correct. Two checks prove that the installer runs:
+   1. UniFi shows the MAC address of node3 with the hostname `nixos-installer`.
+   2. `ssh -i <identity file> root@10.87.42.103 hostname` prints
+      `nixos-installer`.
 
    The installer uses the ssh host keys of Ubuntu and requests the same
    DHCP address. `root` in the installer accepts the authorised keys of
