@@ -13,20 +13,19 @@
   outputs =
     { self, nixpkgs, ... }@inputs:
     {
+      nixosConfigurations.node2 = nixpkgs.lib.nixosSystem {
+        specialArgs = { inherit inputs; };
+        modules = [ ./nixos/machines/node2.nix ];
+      };
+
       nixosConfigurations.node3 = nixpkgs.lib.nixosSystem {
         specialArgs = { inherit inputs; };
         modules = [ ./nixos/machines/node3.nix ];
       };
 
-      # nix flake check builds this, so CI needs no separate node3 build.
+      # nix flake check builds these, so CI needs no separate host build.
+      # node2 builds the server role of k3s-node.nix, and node3 the agent role.
+      checks.x86_64-linux.node2 = self.nixosConfigurations.node2.config.system.build.toplevel;
       checks.x86_64-linux.node3 = self.nixosConfigurations.node3.config.system.build.toplevel;
-
-      # No host in nixosConfigurations has the server role of k3s-node.nix.
-      # This check builds node3 with the server role, so that CI builds the
-      # server branch.
-      checks.x86_64-linux.node3-server =
-        (self.nixosConfigurations.node3.extendModules {
-          modules = [ { homeOps.k3sNode.role = nixpkgs.lib.mkForce "server"; } ];
-        }).config.system.build.toplevel;
     };
 }

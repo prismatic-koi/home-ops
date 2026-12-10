@@ -161,7 +161,8 @@ gh issue edit <number>
   minor updates auto-merge for Docker images and Helm charts; all GitHub
   Actions updates auto-merge. Carve-outs that always require a human:
   Tier 1 infrastructure (k3s, system-upgrade-controller, rancher/k3s-upgrade,
-  cilium, coredns, traefik, flux) on any update type; Tier 2 infrastructure
+  cilium, coredns, traefik, flux, kube-vip (`ghcr.io/kube-vip/kube-vip`)) on
+  any update type; Tier 2 infrastructure
   (cert-manager, trust-manager, cloudnative-pg, external-dns,
   longhorn, plus the Tier 1 list) on major/minor;
   kube-prometheus-stack minor updates auto-merge (#3929), because the
@@ -176,6 +177,11 @@ gh issue edit <number>
   and all
   major updates. Treat `.github/renovate/automerge.json5` as the source of
   truth if this list drifts.
+- **kube-vip hold**: A rule in `.github/renovate.json5` disables Renovate for
+  `ghcr.io/kube-vip/kube-vip`, so Renovate opens no kube-vip pull request.
+  The rule holds the static-pod manifest at `v1.2.3`, the version that every
+  server runs, until step 6 of #3760 is complete (#4367). Do not remove the
+  rule before then.
 - **Schedule**: Runs on the schedule configured by Renovate (Pacific/Auckland
   timezone). The routine-patching task is run by Ben occasionally, not on a
   fixed cadence.

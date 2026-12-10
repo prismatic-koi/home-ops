@@ -10,6 +10,8 @@ on:
       - flake.nix
       - flake.lock
       - "nixos/**"
+      # The server role of nixos/modules/k3s-node.nix reads this manifest.
+      - kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml
       - .github/workflows/nix.yaml
   # A push to main uploads the build to the binary cache.
   push:
@@ -19,6 +21,7 @@ on:
       - flake.nix
       - flake.lock
       - "nixos/**"
+      - kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml
       - .github/workflows/nix.yaml
 
 concurrency:
