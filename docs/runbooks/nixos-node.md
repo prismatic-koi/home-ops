@@ -406,9 +406,13 @@ come from the node3 installation:
 - CAUTION: Format the root partition only when the node holds 0 Longhorn
   replicas. The format deletes Ubuntu and every replica on the node. If the
   node restarts before the installation ends, it cannot boot from its disk.
-- The installation formatted both partitions: the root partition
-  (`mkfs.ext4 -L nixos`) and the ESP (`mkfs.fat -F 32 -n boot`). The ESP
-  format removed the Ubuntu GRUB files. No boot-entry problem occurred.
+- The procedure formats the root partition only (`mkfs.ext4 -L nixos`). It
+  does not format the ESP. The ESP keeps the Ubuntu files. With
+  `boot.loader.efi.canTouchEfiVariables = true`, systemd-boot is first in the
+  boot order. node2 kept its ESP and booted systemd-boot first.
+- The node3 installation was a one-off: the operator also formatted the ESP
+  (`mkfs.fat -F 32 -n boot`). That removed the Ubuntu GRUB files. No
+  boot-entry problem occurred. Do not repeat the ESP format.
 - After the first boot, run `sudo bootctl status`. The first entry in the
   list of boot loaders in EFI variables must be `Linux Boot Manager`. If the
   box stops at a GRUB prompt, select the Linux Boot Manager entry in the
