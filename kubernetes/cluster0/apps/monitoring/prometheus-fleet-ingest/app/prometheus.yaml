@@ -41,18 +41,30 @@
 #
 # Storage class choice
 # --------------------
-# `local-path` mirrors the HA pair's storage class. Trade-off:
-#   * Node failure loses the pod's data until reschedule. This is a bigger
-#     cost at 90d retention than it was at the old 7d value — up to 90
-#     days of local-path fleet data can be lost, not just 7. Still
-#     accepted for now because this is exploratory data (see
-#     "Reversibility" above) and roaming devices continue pushing to the
-#     new pod once it reschedules. Revisit if the exploration proves
-#     lasting — see "Migration to longhorn (or Mimir)" below.
-#   * Longhorn would give replicated durability but adds operational load
-#     for an exploratory instance the design says "may be retired".
-# Migration to longhorn (or Mimir) is future work if the exploration
-# proves lasting.
+# This instance uses `longhorn`. The HA pair `prometheus-kube-prometheus`
+# uses `local-path`. The two choices differ on purpose:
+#   * A `local-path` volume is a directory on the disk of one node. The
+#     loss or the format of that node deletes the data (step 6 of #3760
+#     formats node0). A `longhorn` volume keeps a replica on each of three
+#     nodes, so the data survives the loss or the format of one node.
+#   * Longhorn can corrupt a Prometheus WAL after an ungraceful stop, for
+#     example during a replica rebuild (#3045). The corruption puts the
+#     recent samples in the WAL at risk, and stops the WAL truncation.
+#     Size retention counts the growing WAL, and deletes the oldest blocks.
+#   * The HA pair runs two replicas that scrape the same targets. If one
+#     node is lost, the other replica holds a full copy. So for the HA pair,
+#     Longhorn adds the WAL risk and no availability (#3046).
+#   * This instance runs one replica, and no remote write goes out of it.
+#     On `local-path`, a node loss deletes all 90 days, and no backup
+#     covers the volume. This instance accepts the WAL risk of Longhorn to
+#     remove that loss. The weekly Longhorn backup (`friday-backup`) also
+#     keeps a copy on NAS0.
+# Do not change this to `local-path` to match the HA pair.
+#
+# A change of `storageClassName` does not move the data. The operator
+# recreates the StatefulSet, and the new StatefulSet uses the existing PVC
+# of the same name, whatever its class. To move the data to a volume of
+# another class, use docs/runbooks/fleet-ingest-longhorn-migration.md.
 # =============================================================================
 apiVersion: monitoring.coreos.com/v1
 kind: Prometheus
@@ -135,7 +147,7 @@ spec:
   storage:
     volumeClaimTemplate:
       spec:
-        storageClassName: local-path
+        storageClassName: longhorn
         accessModes: [ReadWriteOnce]
         resources:
           requests:
