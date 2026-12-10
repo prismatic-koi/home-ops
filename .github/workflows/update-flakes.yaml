@@ -201,6 +201,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: node2
+            target: nixosConfigurations.node2
           - name: node3
             target: nixosConfigurations.node3
     env:

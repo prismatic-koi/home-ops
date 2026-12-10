@@ -10,11 +10,12 @@ carried SSH to these hosts before #3579 and are now deleted:
 - SSH to each host, on port 22 (issue #3579).
 
 The registration is host state, not IaC. `tailscale up` with a preauth key is a
-manual step on every host. node3 runs NixOS, and it gets the tailscale service
-from `nixos/machines/node3.nix`. That file sets `--accept-dns=false` at each
-boot. node0, node1 and node2 run Ubuntu, and this repository does not manage
-tailscale on them. Use this runbook when you rebuild a host or you register it
-again on the tailnet.
+manual step on every host. A NixOS host gets the tailscale service from its
+machine file in `nixos/machines/`. The file sets `--accept-dns=false` at each
+boot. The file of a server (`node2.nix`) also sets
+`--advertise-routes=10.87.42.2/32` and IP forwarding. On an Ubuntu host, this
+repository does not manage tailscale. Use this runbook when you rebuild a host
+or you register it again on the tailnet.
 
 Run each `headscale` command in the headscale pod. A command that needs a
 confirmation prompt cannot run without `-it`. So use `--force` where the

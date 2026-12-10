@@ -3,16 +3,18 @@
 ## Purpose
 
 This runbook covers the NixOS nodes of the k3s cluster. It belongs to step 4
-of #3760. It has three procedures:
+of #3760. It has four procedures:
 
 | Section | Use it when |
 |---|---|
 | 1a. Routine update | The weekly `update flake.lock` pull request is ready to deploy. |
 | 1b. Release bump | NixOS publishes a new release (May and November). |
-| 1c. Installation | You convert a new Ubuntu host to NixOS. |
+| 1c. Installation of an agent | You convert an Ubuntu agent host to NixOS. |
+| 1d. Installation of a server | You convert an Ubuntu server host (an etcd member) to NixOS. |
 
-Today node3 is the only NixOS node. It has the agent role. The commands use
-node3 as the example. For another node, replace `node3`.
+node3 has the agent role. node2 is the first host with the server role. The
+commands in sections 1a, 1b and 1c use node3 as the example. For another
+node, replace `node3`.
 
 Before a node runs NixOS, a merge of a `flake.lock` pull request changes
 nothing on the cluster. The operator deploys each change by hand.
@@ -229,6 +231,7 @@ To bump the release:
 
    ```bash
    nix flake check
+   nix build .#nixosConfigurations.node2.config.system.build.toplevel
    nix build .#nixosConfigurations.node3.config.system.build.toplevel
    ```
 
@@ -246,9 +249,8 @@ kernel modules, systemd and glibc changed.
 
 ## 1c. Installation of a new node
 
-This procedure covers the agent role only. Step 5 and step 6 of #3760 convert
-the etcd members. Step 5 adds the server role to this procedure. Do not use
-this procedure on a server host.
+This procedure covers the agent role only. For a server host, use section 1d.
+Section 1d refers to some parts of this section.
 
 The first conversion was node3 (step 3 of #3760).
 
@@ -397,3 +399,322 @@ section "Register a reinstalled host".
 
 A rollback to Ubuntu repeats the same two hazards: evict the Longhorn
 replicas from the node, then remove the stale Longhorn disk record.
+
+## 1d. Installation of a server
+
+A server host is an etcd member. Step 5 of #3760 converts node2 with this
+procedure. Step 6 converts node0 and node1. The commands use node2.
+
+A server installation has two risks that an agent installation does not have:
+
+- etcd has three members. While the host is out of etcd, etcd has no spare
+  member. If one more server stops, the API server stops.
+- The installation removes the kube-vip pod of the host. The two other
+  servers hold the VIP until the host runs kube-vip again.
+
+### Facts about node2
+
+The operator measured these facts on 2026-12-09. Measure them again before
+the installation.
+
+| Item | Value |
+|---|---|
+| Address | `10.87.42.102`. UniFi gives this fixed address to the MAC address `48:21:0b:25:da:38`. So the installer and NixOS get the same address from DHCP. |
+| Interface | `enp88s0`. `nixos/machines/node2.nix` enables DHCP on this interface only. node3 uses `eno1`. The Wi-Fi interface `wlo1` is not in use. |
+| Disk | Samsung SSD 980 1TB at `/dev/nvme0n1`. `nvme0n1p1` is the `vfat` ESP (1.1 GB, mounted at `/boot/efi` on Ubuntu). `nvme0n1p2` is the `ext4` root. |
+| Machine files | `nixos/machines/node2.nix`, and the hardware file `nixos/machines/node2-hardware.nix`. The hardware file is a placeholder until step 11. |
+| Tailnet | `tag:ts-cp`. node2 advertises the route `10.87.42.2/32`. |
+| Longhorn | One disk at `/var/lib/longhorn/`. 25 replicas on 2026-12-09. |
+| `--server` of node0 and node1 | `https://10.87.42.102:6443`, the address of node2. |
+
+### Before you start
+
+- Do steps 1 to 7 of "Installation procedure for a new host" in
+  `nixos/modules/README.md`. The recipient of node2 is already in the
+  `nixos/` rule of `.sops.yaml` (#4367). Run `sops updatekeys` on every sops
+  file under `nixos/`, and merge the change. Then make sure that each file
+  holds the recipient of node2 (step 5 of that procedure).
+- Read "The bandwidth incident of 2026-12-05" in section 1c.
+- Compare the k3s versions with `kubectl get nodes -o wide`. All servers must
+  have the same minor version. node2 gets k3s from nixpkgs, and it can be one
+  patch release behind node0 and node1. On 2026-12-10, nixpkgs had
+  `v1.36.6+k3s1`, and node0 and node1 ran `v1.36.7+k3s1`.
+- Use the operator machine on the LAN. The installer has no tailscale.
+
+### The window with two etcd members
+
+The window starts at step 9 (the kexec). It ends at step 14, when etcd has
+three members again.
+
+CAUTION: In the window, do not restart k3s on node0 or node1, and do not
+reboot them. etcd has two running members, and it needs both for quorum. If
+one stops, the API server stops until it runs again.
+
+CAUTION: In the window, do not merge a k3s pull request from Renovate. The
+system-upgrade-controller then restarts k3s on node0 and node1.
+
+If node0 or node1 restarts in the window, k3s starts again from its etcd
+data. It does not need its `--server` address, which is the address of node2
+(#4367). The API server comes back when both servers run.
+
+### The etcd commands
+
+To list the etcd members, run this command:
+
+```bash
+ssh node0 curl -sk https://127.0.0.1:6443/db/info \
+  | jq -r '.members[] | "\(.name) \(.peerURLs[0]) learner=\(.isLearner // false)"'
+```
+
+k3s answers `/db/info` only for a request from the same host or with a
+server credential. So the command runs `curl` on node0 through `ssh`. You can
+use node1 in place of node0.
+
+To remove the etcd member of node2, delete its Node object:
+
+```bash
+kubectl delete node node2
+```
+
+When the Node object of an etcd server is deleted, k3s removes the etcd member
+of that server. The command returns after the removal.
+
+CAUTION: Read the node name again before you run the delete command. A delete
+of node0 or node1 removes a member that runs.
+
+### Procedure
+
+1. Make sure that a scheduled etcd snapshot on node0 or node1 is less than 12
+   hours old:
+
+   ```bash
+   kubectl get etcdsnapshotfiles.k3s.cattle.io --sort-by=.status.creationTime
+   ```
+
+   Read the last lines. A scheduled snapshot has the name
+   `etcd-snapshot-<node>-<timestamp>`. The newest snapshot of node0 or node1
+   must have a `CREATIONTIME` of less than `12h`. If it does not, stop, and
+   find the cause.
+
+   k3s takes a scheduled snapshot on each server every 12 hours. It keeps the
+   snapshot on the disk of that server. The format of node2 deletes the
+   snapshots of node2.
+2. Make sure that the last Longhorn backup is recent.
+3. Make sure that `concurrent-replica-rebuild-per-node-limit` is `1`. Use
+   step 2 of "Order of the cluster steps (phase B)" in section 1c. Keep the
+   limit at `1` until the migration of #3760 is complete. On 2026-12-05, a
+   limit of `2` filled the link of the node that received the replicas. etcd
+   became slow, and k3s restarted on all three servers. See "The bandwidth
+   incident of 2026-12-05" in section 1c.
+4. Make sure that node3 has enough free space for the real data of every
+   replica on node2. `replica-soft-anti-affinity` is `false`. So each replica
+   goes to the node that holds no replica of its volume. On 2026-12-10, that
+   node was node3 for all 25 replicas.
+   1. Get the real data of the volumes that have a replica on node2, in GiB:
+
+      ```bash
+      kubectl -n longhorn-system get replicas.longhorn.io,volumes.longhorn.io -o json \
+        | jq '[.items[] | select(.kind == "Replica" and .spec.nodeID == "node2")
+               | .spec.volumeName] as $v
+              | [.items[] | select(.kind == "Volume" and (.metadata.name | IN($v[])))
+                 | .status.actualSize] | add / 1073741824 | floor'
+      ```
+
+   2. Get the free space of node3 in GiB, after the reserve of
+      `storage-minimal-available-percentage`:
+
+      ```bash
+      pct=$(kubectl -n longhorn-system get settings.longhorn.io \
+        storage-minimal-available-percentage -o jsonpath='{.value}')
+      kubectl -n longhorn-system get nodes.longhorn.io node3 -o json \
+        | jq --argjson pct "$pct" '[.status.diskStatus[]
+            | .storageAvailable - .storageMaximum * $pct / 100]
+            | add / 1073741824 | floor'
+      ```
+
+   3. The second number must be more than the first number. If it is not,
+      stop. On 2026-12-10, the real data was 303 GiB, and node3 had about
+      359 GiB free after the reserve.
+5. Measure the link of node3. During the eviction, watch `readyz` on the three
+   servers:
+
+   ```bash
+   for n in node0 node1 node2; do
+     printf '%s ' "$n"; ssh "$n" sudo k3s kubectl get --raw /readyz; echo
+   done
+   ```
+
+   Each line must end with `ok`. At the first failure, pause the eviction
+   (`evictionRequested: false`).
+6. Request the eviction of the replicas on node2, and disable scheduling on
+   node2 in Longhorn. Wait until node2 holds 0 replicas and every volume
+   reports `healthy`. Keep `concurrent-replica-rebuild-per-node-limit` at `1`
+   during the eviction (step 3, and "The bandwidth incident of 2026-12-05" in
+   section 1c). The rebuilds run one at a time, so expect hours.
+7. Add the label `node.home-ops/os=nixos` to node2. The label keeps
+   `server-plan` of the system-upgrade-controller off node2:
+
+   ```bash
+   kubectl label node node2 node.home-ops/os=nixos
+   ```
+
+8. Drain node2:
+
+   ```bash
+   kubectl drain node2 --ignore-daemonsets --delete-emptydir-data
+   ```
+
+   If node2 holds a `local-path` volume, do step 6 of phase B in section 1c
+   first. On 2026-12-09, no pod was pinned to node2.
+9. Boot the installer. This step starts the window. Use step 1 of "Two-pass
+   remote installation of node3" in `nixos/modules/README.md`, with node2
+   and its address:
+
+   ```bash
+   nixos-anywhere --phases kexec --flake .#node2 <user>@10.87.42.102
+   ```
+
+   k3s, etcd and kube-vip stop on node2. If node2 held the VIP, the VIP moves
+   to node0 or node1 after some seconds.
+10. Remove the etcd member of node2. Use the commands in "The etcd commands":
+    1. List the etcd members. The list must hold three members. The member
+       of node2 has the peer URL `https://10.87.42.102:2380`.
+    2. Delete the Node object: `kubectl delete node node2`.
+    3. List the etcd members again. The list must hold two members: node0 and
+       node1. If the member of node2 is still in the list, stop. Do not format
+       the disk.
+    4. Delete the Longhorn node:
+
+       ```bash
+       kubectl -n longhorn-system delete nodes.longhorn.io node2
+       ```
+
+    Do this step after the kexec, not before it. If k3s runs on the host when
+    its member is removed, etcd on the host writes a tombstone file. k3s then
+    tries to join again through its `--server` address.
+11. Format the disk, and get the hardware configuration. Use steps 2 and 3 of
+    "Two-pass remote installation of node3" in `nixos/modules/README.md`, with
+    node2 and its address:
+    1. Make sure that node2 holds 0 Longhorn replicas. This command must print
+       `0`:
+
+       ```bash
+       kubectl -n longhorn-system get replicas.longhorn.io \
+         -l longhornnode=node2 --no-headers | wc -l
+       ```
+
+    2. Log in to the installer: `ssh root@10.87.42.102`.
+    3. Run `lsblk -f /dev/nvme0n1`. Make sure that the disk has the layout in
+       "Facts about node2": `nvme0n1p1` is the `vfat` ESP, and `nvme0n1p2` is
+       the `ext4` root. If the layout is different, stop. Do not format.
+    4. Format and mount the root partition. Use README steps 2.4 and 2.5.
+    5. Get the hardware configuration. Use README step 3.
+    6. Replace the whole placeholder file `nixos/machines/node2-hardware.nix`
+       with the output. Commit the file in a pull request. Merge the pull
+       request before step 12.
+12. Install NixOS and restart node2. Use README steps 4 and 5, with
+    `--flake .#node2 root@10.87.42.102`.
+13. After the first boot, do these steps from the LAN:
+    1. Remove the old host key: `ssh-keygen -R 10.87.42.102`.
+    2. Log in as `ben`: `ssh ben@10.87.42.102`.
+    3. Make sure that systemd-boot is first in the firmware boot order. Run
+       `sudo bootctl status`. The first entry in the list of boot loaders in
+       EFI variables must be `Linux Boot Manager`. node2 has no `efibootmgr`.
+14. Make sure that etcd has three members again. k3s on node2 joins through
+    the VIP. k3s adds the new member as a learner, and promotes it when the
+    member has the data. List the etcd members. The list must hold three
+    members, and each member must show `learner=false`. This step ends the
+    window.
+15. Make sure that node2 is `Ready` and has the label
+    `node.home-ops/os=nixos`:
+
+    ```bash
+    kubectl get node node2 --show-labels
+    ```
+
+16. Make sure that kube-vip runs on node2, and that the VIP answers:
+
+    ```bash
+    kubectl -n kube-system get pod kube-vip-node2 -o wide
+    curl -k https://10.87.42.2:6443/livez
+    ```
+
+    The pod `kube-vip-node2` must be `Running`. `curl` must print a response.
+    k3s turns off anonymous access to the API server, so the response is a
+    JSON `Status` with `"code": 401`. This response is correct: an API server
+    answers at the VIP. If `curl` prints `Connection refused` or stops with a
+    timeout, no server holds the VIP.
+
+    For a check with credentials, run
+    `kubectl --server https://10.87.42.2:6443 get --raw /livez`. It must print
+    `ok`.
+17. Make sure that the cilium-agent log on node2 has no
+    `iptables match socket is not available`.
+18. Register node2 in headscale. The installation removed the tailscale state
+    of node2. Run each `headscale` command in the headscale pod, as in
+    `docs/runbooks/tailnet-control-plane-access.md`:
+    1. Mint a preauth key with the tag `tag:ts-cp`. `<user-id>` is the
+       numeric ID from `headscale users list`:
+
+       ```bash
+       kubectl -n networking exec statefulset/headscale -- \
+         headscale preauthkeys create --user <user-id> --tags tag:ts-cp --reusable
+       ```
+
+    2. On node2, run `tailscale up` with the flags for node0, node1 and node2:
+
+       ```bash
+       sudo tailscale up \
+         --login-server=https://hs.${SECRET_PUBLIC_DOMAIN} \
+         --authkey=<key-from-the-command-above> \
+         --advertise-routes=10.87.42.2/32 \
+         --accept-dns=false
+       ```
+
+       Do not add `--advertise-tags`. The tag comes from the preauth key.
+    3. Read the node list. Note the ID of the old node2 and the ID of the
+       new node, which has the name `node2-1`:
+
+       ```bash
+       kubectl -n networking exec statefulset/headscale -- headscale nodes list
+       ```
+
+    4. CAUTION: Delete the old node, not the new node. Read the IDs again.
+       Then delete the old node:
+
+       ```bash
+       kubectl -n networking exec statefulset/headscale -- \
+         headscale nodes delete --identifier <old-id> --force
+       ```
+
+    5. Rename the new node to `node2`:
+
+       ```bash
+       kubectl -n networking exec statefulset/headscale -- \
+         headscale nodes rename --identifier <new-id> node2
+       ```
+
+    6. Do the checks in "How to verify" of the tailnet runbook. In
+       `headscale nodes list`, node2 must show `tag:ts-cp`. This command must
+       print `false`:
+
+       ```bash
+       ssh ben@10.87.42.102 sudo tailscale debug prefs | jq .CorpDNS
+       ```
+
+       headscale approves the route `10.87.42.2/32` automatically.
+    7. Update the ssh alias of node2 if its tailnet IP changed.
+19. Make sure that every Longhorn volume reports `healthy`:
+
+    ```bash
+    kubectl -n longhorn-system get volumes.longhorn.io
+    ```
+
+    If Longhorn rebuilds replicas onto node2, the rebuild limit of `1` still
+    applies.
+
+### If the installation fails in the window
+
+The cluster runs on node0 and node1. The window rules stay in effect until
+etcd has three members again. Correct the fault, and do the remaining steps
+again from the step that failed.

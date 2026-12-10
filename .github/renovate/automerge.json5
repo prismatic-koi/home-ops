@@ -54,7 +54,10 @@
       "matchUpdateTypes": ["major"],
       "automerge": false
     },
-    // Tier 1: Never automerge critical cluster infrastructure (any update type)
+    // Tier 1: Never automerge critical cluster infrastructure (any update type).
+    // kube-vip holds the API server VIP, and Cilium reaches the API server
+    // through it. A merge reaches no server by itself: each server needs a
+    // manual copy or a NixOS switch.
     {
       "description": "Never auto-merge Tier 1 critical infrastructure",
       "matchPackageNames": [
@@ -65,7 +68,8 @@
         "coredns",
         "traefik",
         "fluxcd/flux2",
-        "ghcr.io/fluxcd/flux-manifests"
+        "ghcr.io/fluxcd/flux-manifests",
+        "ghcr.io/kube-vip/kube-vip"
       ],
       "matchUpdateTypes": ["major", "minor", "patch", "pin", "digest"],
       "automerge": false

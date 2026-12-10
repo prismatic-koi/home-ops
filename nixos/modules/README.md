@@ -8,18 +8,47 @@ around an installation, see `docs/runbooks/nixos-node.md`.
 | Module | Content | Options |
 |---|---|---|
 | `base-node.nix` | The settings that every node needs, whatever its role or its hardware: the admin user `ben` with the ssh key of `https://github.com/prismatic-koi.keys`, sudo with no password for `wheel`, `wheel` as a trusted nix user (so that `nh os switch --target-host` and `nh os boot --target-host` can copy an unsigned closure), ssh with no password login, the operator tools (`neovim`, `htop`, `net-tools`, `intel-gpu-tools`), `dix` (for the `nh` package diff on the target host), the `tcp_bbr` kernel module, and the weekly timer `k3s-image-prune` (`k3s crictl rmi --prune`). | None. |
-| `k3s-node.nix` | The `services.k3s` configuration, the `k3s-token` sops-nix secret, the host settings that Cilium needs, the time zone (`Pacific/Auckland`), and `fs.inotify.max_queued_events`. | `homeOps.k3sNode.role`: `agent` (node3) or `server` (node0, node1, node2). `homeOps.k3sNode.nodeIP`: the value of `--node-ip`. |
+| `k3s-node.nix` | The `services.k3s` configuration, the `k3s-token` sops-nix secret, the host settings that Cilium needs, the time zone (`Pacific/Auckland`), and `fs.inotify.max_queued_events`. The server role also adds the kube-vip static pod. | `homeOps.k3sNode.role`: `agent` (node3) or `server` (node0, node1, node2). `homeOps.k3sNode.nodeIP`: the value of `--node-ip`. |
 | `longhorn-node.nix` | The host prerequisites of Longhorn: `services.openiscsi`, the `iscsi_tcp` and `dm_crypt` kernel modules, NFS support, the host packages that Longhorn looks for, and the `/usr/local/bin` symlink. | `homeOps.longhornNode.initiatorName`: the iSCSI initiator name. Each host must have a different name. |
 
 ## The server role
 
-CAUTION: Do not deploy a host with the server role. The server role sets
-neither `services.k3s.clusterInit` nor `services.k3s.serverAddr`. On a new
-host, k3s then starts a new cluster. Step 5 of #3760 selects one of the two.
+node2 has the server role (`nixos/machines/node2.nix`). Step 6 of #3760 gives
+the server role to node0 and node1. `docs/runbooks/nixos-node.md`, section 1d,
+has the installation procedure for a server.
 
-No host in `nixosConfigurations` has the server role. The flake check
-`node3-server` builds node3 with the server role, so that CI builds the server
-branch of `k3s-node.nix`.
+Every server joins the existing cluster through the VIP. Both roles set
+`services.k3s.serverAddr` to `https://10.87.42.2:6443`. No host sets
+`services.k3s.clusterInit`, because that option starts a new etcd cluster. An
+assertion in `k3s-node.nix` stops the build if a host sets it.
+
+A server with etcd data does not need its `--server` address to start. k3s
+then starts etcd from the data on disk. If the address does not answer, k3s
+reconciles its bootstrap data from the local datastore (#4367).
+
+`nix flake check` builds node2 and node3, so CI builds both roles of
+`k3s-node.nix`.
+
+### The kube-vip static pod
+
+kube-vip holds the control-plane VIP `10.87.42.2`. On each server, the kubelet
+runs kube-vip as a static pod from
+`/var/lib/rancher/k3s/agent/pod-manifests/kube-vip.yaml`.
+
+- On a NixOS server, a systemd-tmpfiles rule of the server role links that
+  path to `kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml` in the nix
+  store. The repository holds one copy of the manifest.
+- The agent role writes no kube-vip manifest.
+- The kubelet follows the link. It reads the directory again at each change
+  in the directory, and every 20 seconds.
+- A NixOS switch with a changed manifest replaces the link. The kubelet then
+  stops the old pod and starts the changed pod. If the server holds the VIP,
+  the VIP moves to another server.
+- The Nix workflow (`.github/workflows/nix.yaml`) also runs on a change to the
+  manifest, because the build of node2 reads it.
+
+CAUTION: Do not run two kube-vip processes on one node. The lease identity is
+the node name, so both processes act as the holder, and both announce the VIP.
 
 ## The k3s join token
 
@@ -199,8 +228,8 @@ command from the root of the repository, on the operator machine.
    ssh root@10.87.42.103 nixos-generate-config --root /mnt --show-hardware-config
    ```
 
-   Commit the output in a pull request. Merge the pull request before step
-   5.
+   Commit the output as `nixos/machines/<host>-hardware.nix` in a pull
+   request. Merge the pull request before step 5.
 
    The output holds no boot loader setting. The ESP keeps the boot entry of
    Ubuntu, and the firmware can start that entry first. Make sure that the

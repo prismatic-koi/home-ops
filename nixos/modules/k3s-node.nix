@@ -1,9 +1,5 @@
 # The k3s configuration of a cluster0 node. The role is a parameter: server
 # (node0, node1, node2) or agent (node3).
-#
-# CAUTION: Do not deploy a host with the server role. The server role sets
-# neither services.k3s.clusterInit nor services.k3s.serverAddr. On a new host,
-# k3s then starts a new cluster. Step 5 of #3760 selects one of the two.
 {
   config,
   lib,
@@ -16,6 +12,9 @@ let
   # CONTROLPLANE_IP in kubernetes/cluster0/flux/vars/cluster-settings.yaml: the
   # kube-vip address of the API server.
   controlPlaneIP = "10.87.42.2";
+
+  # The only copy of the kube-vip manifest. Do not copy it into this file.
+  kubeVipManifest = ../../kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml;
 in
 {
   options.homeOps.k3sNode = {
@@ -40,6 +39,9 @@ in
         enable = true;
         package = pkgs.k3s_1_36;
         inherit (cfg) role nodeIP;
+        # Every node, also a server, joins the existing cluster through the VIP.
+        # A server with etcd data starts without this address (#4367).
+        serverAddr = "https://${controlPlaneIP}:6443";
         tokenFile = config.sops.secrets.k3s-token.path;
         # The system-upgrade-controller plans skip a node with this label
         # (#4313). k3s sets it at registration, so the label comes back when
@@ -102,16 +104,12 @@ in
           assertion = config.systemd.services.k3s.serviceConfig.KillMode == "process";
           message = "k3s-node: the k3s unit must have KillMode=process, so that a k3s restart does not stop the running containers.";
         }
+        {
+          assertion = !config.services.k3s.clusterInit;
+          message = "k3s-node: do not set services.k3s.clusterInit. It starts a new etcd cluster. Every server joins the existing cluster through serverAddr.";
+        }
       ];
     }
-
-    (lib.mkIf (cfg.role == "agent") {
-      services.k3s.serverAddr = "https://${controlPlaneIP}:6443";
-      # An agent has no kube-proxy flag. It takes the setting from the servers.
-      # node3 keeps kube-proxy until steps 5 and 6 of #3760 convert the
-      # servers and they carry the flag. Cilium handles service traffic either
-      # way.
-    })
 
     # These flags match the k3s.io/node-args annotation of the live servers.
     # Cilium is the CNI and the network policy engine.
@@ -126,7 +124,10 @@ in
         ];
         # Cilium runs with kubeProxyReplacement, so kube-proxy is not needed.
         # --disable-kube-proxy is a server flag. The Ubuntu servers run
-        # kube-proxy until steps 5 and 6 convert them.
+        # kube-proxy until steps 5 and 6 convert them. An agent reads the
+        # setting at each start from the server that answers it. While the
+        # servers differ, node3 can run kube-proxy after one start and not
+        # after the next. Cilium handles service traffic either way.
         extraFlags = [
           "--disable-kube-proxy"
           "--disable-cloud-controller"
@@ -134,6 +135,18 @@ in
           "--flannel-backend none"
           "--tls-san ${controlPlaneIP}"
         ];
+      };
+
+      # kube-vip holds the VIP. The kubelet runs it as a static pod from this
+      # link, so it needs no Flux and no API server to start. The kubelet
+      # follows the link. A switch to a changed manifest replaces the link,
+      # and the kubelet then runs the changed pod (#4367).
+      systemd.tmpfiles.settings."10-kube-vip" = {
+        # systemd-tmpfiles creates these directories before the first start of
+        # k3s. These are the modes that k3s gives them.
+        "/var/lib/rancher/k3s/agent".d.mode = "0700";
+        "/var/lib/rancher/k3s/agent/pod-manifests".d.mode = "0750";
+        "/var/lib/rancher/k3s/agent/pod-manifests/kube-vip.yaml"."L+".argument = "${kubeVipManifest}";
       };
     })
   ];
