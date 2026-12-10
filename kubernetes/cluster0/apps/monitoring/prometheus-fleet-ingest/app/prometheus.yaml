@@ -43,15 +43,20 @@
 # --------------------
 # This instance uses `longhorn`. The HA pair `prometheus-kube-prometheus`
 # uses `local-path`. The two choices differ on purpose:
-#   * The HA pair runs two replicas that scrape the same targets. If one
-#     node is lost, the other replica still holds a full copy.
-#   * This instance runs one replica. It holds the only copy of up to 90
-#     days of fleet data, and no remote write goes out of it.
 #   * A `local-path` volume is a directory on the disk of one node. The
 #     loss or the format of that node deletes the data (step 6 of #3760
-#     formats node0).
-#   * A `longhorn` volume keeps a replica on each of three nodes. The data
-#     survives the loss or the format of one node.
+#     formats node0). A `longhorn` volume keeps a replica on each of three
+#     nodes, so the data survives the loss or the format of one node.
+#   * Longhorn can corrupt a Prometheus WAL after an ungraceful stop, for
+#     example during a replica rebuild (#3045). The corruption puts the
+#     recent samples in the WAL at risk, and stops the WAL truncation.
+#   * The HA pair runs two replicas that scrape the same targets. If one
+#     node is lost, the other replica holds a full copy. So for the HA pair,
+#     Longhorn adds the WAL risk and no availability (#3046).
+#   * This instance runs one replica. It holds the only copy of up to 90
+#     days of fleet data, and no remote write goes out of it. A node loss
+#     on `local-path` deletes all 90 days. This instance accepts the WAL
+#     risk of Longhorn to remove that loss.
 # Do not change this to `local-path` to match the HA pair.
 #
 # A change of `storageClassName` does not move the data. The operator

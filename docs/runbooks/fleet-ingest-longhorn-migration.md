@@ -610,6 +610,15 @@ go to step 10.
 
    The counter starts at 0 with the pod. A value much more than 0 after a
    short stop is not expected. If you see one, record it in #4388.
+7. Make sure that the WAL replay found no corruption:
+
+   ```bash
+   curl -fsS http://127.0.0.1:19090/metrics \
+     | grep -E '^prometheus_tsdb_(wal_corruptions_total|compactions_failed_total|checkpoint_creations_failed_total) '
+   ```
+
+   Each value must be `0`. Longhorn can corrupt a Prometheus WAL (#3045).
+   No alert watches the TSDB of this instance, so read these counters here.
 
 ### Step 9. Resume Flux
 
