@@ -176,11 +176,10 @@ gh issue edit <number>
   and all
   major updates. Treat `.github/renovate/automerge.json5` as the source of
   truth if this list drifts.
-- **kube-vip hold**: A rule in `.github/renovate.json5` disables Renovate for
-  `ghcr.io/kube-vip/kube-vip`, so Renovate opens no kube-vip pull request.
-  The rule holds the static-pod manifest at `v1.2.3`, the version that every
-  server runs, until step 6 of #3760 is complete (#4367). Do not remove the
-  rule before then.
+- **kube-vip**: `ghcr.io/kube-vip/kube-vip` is a Tier 1 carve-out, so a
+  kube-vip pull request never merges automatically. A merge changes no
+  server: each server gets the static-pod manifest at its next NixOS switch.
+  Deploy a kube-vip update with `docs/runbooks/kube-vip-update.md`.
 - **Schedule**: Runs on the schedule configured by Renovate (Pacific/Auckland
   timezone). The routine-patching task is run by Ben occasionally, not on a
   fixed cadence.

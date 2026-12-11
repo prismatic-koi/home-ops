@@ -7,16 +7,13 @@
 # this path.
 #
 # The kubelet of each server reads this file from its static-pod directory,
-# `/var/lib/rancher/k3s/agent/pod-manifests/kube-vip.yaml`:
+# `/var/lib/rancher/k3s/agent/pod-manifests/kube-vip.yaml`. The server role of
+# `nixos/modules/k3s-node.nix` links that path to this file. A change to this
+# file reaches a server at its next NixOS switch.
 #
-# - A NixOS server gets the file from the server role of
-#   `nixos/modules/k3s-node.nix`. A change to this file reaches the server at
-#   its next NixOS switch.
-# - An Ubuntu server gets a manual copy of the file, until step 6 of #3760
-#   converts it to NixOS.
-#
-# A Renovate rule in `.github/renovate.json5` holds the image at v1.2.3 until
-# step 6 of #3760. node0 and node1 run v1.2.3.
+# A merge changes no server. To deploy a change, use
+# `docs/runbooks/kube-vip-update.md`: one server at a time, the lease holder
+# last.
 #
 # renovate: datasource=docker depName=ghcr.io/kube-vip/kube-vip
 apiVersion: v1
@@ -35,7 +32,7 @@ spec:
         - kubernetes
   containers:
     - name: kube-vip
-      image: ghcr.io/kube-vip/kube-vip:v1.2.3@sha256:2fcdbb014a2e217b9ea1b6dacac53d6851b185af323cdd28d100ad82d74bc79a
+      image: ghcr.io/kube-vip/kube-vip:v1.3.2@sha256:50b25c001fe19628a932b42ec6f8ec31bb65a5e1811a723a57ceddbc5cd5aade
       imagePullPolicy: IfNotPresent
       args:
         - manager
