@@ -504,7 +504,8 @@ replicas from the node, then remove the stale Longhorn disk record.
 A server host is an etcd member. Step 5 of #3760 converted node2 with this
 procedure. Step 6 converts node1, then node0. The commands use node2 as the
 host. For node0 or node1, replace `node2` in the commands with the name of
-the host, and `10.87.42.102` with the address of the host.
+the host, and `10.87.42.102` with the address of the host. Do not change the
+loop of step 5. It always lists the three servers.
 
 A server installation has two risks that an agent installation does not have:
 
@@ -549,8 +550,15 @@ before each installation.
 ### Step 6: node1, then node0
 
 Do the procedure below for node1 first. Then do it for node0. Start node0
-only when step 19 of node1 is complete. No other wait is necessary between
-the two installations.
+only when these conditions are true:
+
+- Step 19 of node1 is complete.
+- `ssh node1 true` works. The installation changes the tailnet address of
+  node1, and step 5 uses the ssh alias (step 18.7).
+
+#4396 sets no soak time between the two installations. But the pods that
+the drain of node0 moves must settle before the kexec of node0. See "The
+drain of node0" below.
 
 These facts apply to step 6 of #3760:
 
@@ -567,8 +575,12 @@ These facts apply to step 6 of #3760:
   server. On 2026-12-11, node0 held the VIP. So the kexec of node0 moves the
   VIP to node1 or node2. The failover takes about 2 to 15 seconds. The lease
   of kube-vip has a duration of 15 seconds and a retry period of 2 seconds
-  (`kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml`). During the
-  failover, a request to `https://10.87.42.2:6443` fails.
+  (`kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml`). If kube-vip on
+  the host releases the lease, another server takes the VIP at its next
+  retry. The kexec runs `kexec -e` with no clean stop, so kube-vip cannot
+  release the lease. So expect the long end: another server takes the VIP
+  when the lease expires, about 15 seconds after the last renewal. During
+  the failover, a request to `https://10.87.42.2:6443` fails.
 - Plex and Jellyfin. Each needs a node with an Intel GPU: the
   `nodeSelector` `intel.feature.node.kubernetes.io/gpu: "true"` and a limit
   of `gpu.intel.com/i915: 1`. All four nodes have an Intel GPU. node0, node1
@@ -579,7 +591,17 @@ These facts apply to step 6 of #3760:
   2026-12-11, node2 held 1 replica, and node0, node1 and node3 held 25 or 26
   each. So node2 receives almost all replicas of node1. If node1 holds no
   replica after its installation, node1 receives the replicas of node0. In
-  steps 4 and 5, use the node that receives the replicas in place of node3.
+  step 4, substep 1 uses the host, and substep 2 uses the node that receives
+  the replicas in place of node3. In step 5, measure the link of the node
+  that receives the replicas.
+- The drain of node0 (#4161). After its installation, node1 runs few pods.
+  The cluster has no descheduler. So the drain of node0 in step 8.4 sends
+  most pods of node0 to node1. node1 also holds the replicas of node0 after
+  the eviction. On 2026-11-14, a drain directly after an uncordon sent most
+  pods to one node. The disk of that node was 90% busy, and the node was
+  `NotReady` for about 7 minutes (#4161). In the window of node0, node1 is
+  one of the two etcd members, and etcd needs both. So step 8.7 makes sure
+  that the pods settle before the kexec.
 - The `local-path` volumes. In steps 8.3 and 8.5, use the volumes and the
   pods that the list of step 8.1 shows on the host. The operator accepts the
   loss of Prometheus history (#4396):
@@ -810,6 +832,24 @@ of another server removes a member that runs.
       CAUTION: If the commands print another value or fail, stop. Do not do
       the kexec of step 9. A `local-path` volume of this PVC on node0 holds
       up to 90 days of fleet data, and the format deletes it.
+   7. Wait until the pods that the drain moved settle (#4161). Do these
+      three checks:
+      1. This command must print `No resources found`. A pod that waits for
+         a node, a volume or an image has the phase `Pending`.
+
+         ```bash
+         kubectl get pods -A --field-selector=status.phase=Pending
+         ```
+
+      2. Every node must be `Ready`: `kubectl get nodes`.
+      3. Run the `readyz` loop of step 5. Each line must end with `ok`.
+
+      If a check fails, wait one minute, and do the three checks again. If
+      the checks do not pass in 15 minutes, stop, and find the cause.
+
+      CAUTION: Do not do the kexec of step 9 before the three checks pass.
+      After the kexec, etcd needs both other servers. If one of them stops
+      under the load of the moved pods, the API server stops.
 9. Boot the installer. This step starts the window.
 
    Before the kexec, do the snapshot check of step 1 again. The eviction can
