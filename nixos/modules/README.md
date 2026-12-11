@@ -13,9 +13,9 @@ around an installation, see `docs/runbooks/nixos-node.md`.
 
 ## The server role
 
-node2 has the server role (`nixos/machines/node2.nix`). Step 6 of #3760 gives
-the server role to node0 and node1. `docs/runbooks/nixos-node.md`, section 1d,
-has the installation procedure for a server.
+node0, node1 and node2 have the server role (`nixos/machines/node0.nix`,
+`node1.nix` and `node2.nix`). `docs/runbooks/nixos-node.md`, section 1d, has
+the installation procedure for a server.
 
 Every server joins the existing cluster through the VIP. Both roles set
 `services.k3s.serverAddr` to `https://10.87.42.2:6443`. No host sets
@@ -26,8 +26,8 @@ A server with etcd data does not need its `--server` address to start. k3s
 then starts etcd from the data on disk. If the address does not answer, k3s
 reconciles its bootstrap data from the local datastore (#4367).
 
-`nix flake check` builds node2 and node3, so CI builds both roles of
-`k3s-node.nix`.
+`nix flake check` builds node0, node1, node2 and node3, so CI builds both
+roles of `k3s-node.nix`.
 
 ### The kube-vip static pod
 
@@ -45,7 +45,7 @@ runs kube-vip as a static pod from
   stops the old pod and starts the changed pod. If the server holds the VIP,
   the VIP moves to another server.
 - The Nix workflow (`.github/workflows/nix.yaml`) also runs on a change to the
-  manifest, because the build of node2 reads it.
+  manifest, because the build of each server reads it.
 
 CAUTION: Do not run two kube-vip processes on one node. The lease identity is
 the node name, so both processes act as the holder, and both announce the VIP.
