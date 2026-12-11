@@ -25,7 +25,7 @@
     // userspace `tailscale serve` proxy pattern the tags above use.
     "tag:ts-dns":            ["homeops@"],
     // k3s control-plane hosts node0/1/2 (issue #3477). Unlike every tag
-    // above, these are NOT pods: tailscaled runs on the bare-metal Ubuntu
+    // above, these are NOT pods: tailscaled runs on the bare-metal NixOS
     // hosts. An in-cluster proxy would be a circular dependency, because
     // headscale itself runs on this cluster -- a cluster outage would then
     // remove the only path in. homeops@ owns the tag for the same reason it
@@ -39,7 +39,7 @@
     //   2. It keeps the hosts machine-identity nodes. A tagged node must
     //      not have a user_id, so node0/1/2 never inherit the ben@ grants.
     "tag:ts-cp":             ["homeops@"],
-    // k3s WORKER host node3 (issue #3579). Same bare-metal Ubuntu pattern as
+    // k3s WORKER host node3 (issue #3579). Same bare-metal NixOS pattern as
     // tag:ts-cp above -- tailscaled runs on the host, not in a pod -- and
     // homeops@ owns it for the same reason: infrastructure identity, no human
     // owner fits, and a tagged node carries no user_id, so node3 never

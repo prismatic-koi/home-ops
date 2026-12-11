@@ -303,13 +303,60 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/diffs
 
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # The operator upgrades the k3s minor version by hand, when Cilium
+      # supports it. The source is nixpkgs, because a minor that nixpkgs does
+      # not package cannot build. The module sets the package, so the check
+      # reads the version of that package, not the text of the module. The
+      # checkout holds the updated flake.lock, so both values come from the
+      # updated nixpkgs.
+      - name: Check the k3s minor version
+        env:
+          K3S_FILE: ${{ runner.temp }}/k3s-section.md
+        run: |-
+          set -euo pipefail
+          cfg='.#nixosConfigurations.node0'
+          used_version="$(nix eval --raw "${cfg}.config.services.k3s.package.version")"
+          used="k3s_1_$(sed -n 's/^1\.\([0-9][0-9]*\)\..*/\1/p' <<< "${used_version}")"
+          newest="$(nix eval --impure --raw --expr '
+            let
+              f = builtins.getFlake (toString ./.);
+              names = builtins.attrNames f.inputs.nixpkgs.legacyPackages.x86_64-linux;
+              minors = map (n: builtins.fromJSON (builtins.elemAt (builtins.match "k3s_1_([0-9]+)" n) 0))
+                (builtins.filter (n: builtins.match "k3s_1_[0-9]+" n != null) names);
+            in "k3s_1_" + toString (builtins.foldl'"'"' (a: b: if b > a then b else a) 0 minors)
+          ')"
+          [[ "${used}" =~ ^k3s_1_[0-9]+$ ]] || { echo "::error::Cannot read the k3s attribute."; exit 1; }
+          {
+            echo '## k3s minor version'
+            echo ''
+            if [ "${used}" = "${newest}" ]; then
+              echo "The repository uses \`${used}\`, the newest k3s attribute of nixpkgs."
+            else
+              echo "nixpkgs has a newer k3s minor. The repository uses \`${used}\` (\`${used_version}\`). The newest attribute is \`${newest}\`."
+              echo "The operator upgrades the minor version by hand, when Cilium supports it."
+            fi
+            echo ''
+          } > "${K3S_FILE}"
+
+      # GitHub limits a pull request body to 65536 characters. The body keeps
+      # each closure diff inline while the total stays under BODY_LIMIT. A
+      # diff that does not fit goes to a comment on the pull request, in
+      # chunks that fit the same limit, so no diff is lost or cut.
       - name: Build pull request body
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DIFF_DIR: ${{ runner.temp }}/diffs
           BODY_FILE: ${{ runner.temp }}/pr-body.md
+          COMMENT_DIR: ${{ runner.temp }}/comments
+          K3S_FILE: ${{ runner.temp }}/k3s-section.md
           WARNING: ${{ needs.release-check.outputs.warning }}
+          BODY_LIMIT: "60000"
         run: |-
+          set -euo pipefail
+          mkdir -p "${COMMENT_DIR}"
           {
             if [ -n "${WARNING}" ]; then
               echo "${WARNING}"
@@ -319,19 +366,49 @@ jobs:
             echo ''
             echo "${RUN_URL}"
             echo ''
-            for f in "${DIFF_DIR}"/diff-*.txt; do
-              host="$(basename "$f" .txt)"
-              host="${host#diff-}"
+            cat "${K3S_FILE}"
+          } > "${BODY_FILE}"
+          for f in "${DIFF_DIR}"/diff-*.txt; do
+            host="$(basename "$f" .txt)"
+            host="${host#diff-}"
+            section="$(mktemp)"
+            {
               echo "## Closure diff: ${host}"
               echo ''
               echo '```'
               if [ -s "$f" ]; then cat "$f"; else echo 'No closure change.'; fi
               echo '```'
               echo ''
-            done
-          } > "${BODY_FILE}"
+            } > "${section}"
+            if [ "$(( $(wc -c < "${BODY_FILE}") + $(wc -c < "${section}") ))" -le "${BODY_LIMIT}" ]; then
+              cat "${section}" >> "${BODY_FILE}"
+            else
+              echo "## Closure diff: ${host}" >> "${BODY_FILE}"
+              echo '' >> "${BODY_FILE}"
+              echo 'The diff is too long for this description. It is in the comments of this pull request.' >> "${BODY_FILE}"
+              echo '' >> "${BODY_FILE}"
+              # Chunk the diff text, then wrap each chunk in a code fence.
+              mkdir -p "${COMMENT_DIR}/${host}"
+              split -C 50000 -d "$f" "${COMMENT_DIR}/${host}/part-"
+              n=0
+              for c in "${COMMENT_DIR}/${host}"/part-*; do
+                n=$((n + 1))
+                {
+                  echo "<!-- closure-diff -->"
+                  echo "Closure diff: ${host}, part ${n}"
+                  echo ''
+                  echo '```'
+                  cat "$c"
+                  echo '```'
+                } > "${COMMENT_DIR}/${host}-$(printf '%03d' "${n}").md"
+              done
+              rm -r "${COMMENT_DIR}/${host}"
+            fi
+            rm "${section}"
+          done
 
       - name: Create Pull Request
+        id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -341,3 +418,24 @@ jobs:
           delete-branch: true
           commit-message: "chore(deps): update flake.lock"
           title: "chore(deps): update flake.lock"
+
+      # Remove the comments of the last run, then post the diffs that did not
+      # fit in the body. The marker identifies the comments of this workflow.
+      - name: Post long closure diffs
+        if: ${{ steps.pr.outputs.pull-request-number != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+          COMMENT_DIR: ${{ runner.temp }}/comments
+        run: |-
+          set -euo pipefail
+          gh api --paginate "repos/${REPO}/issues/${PR}/comments" \
+            --jq '.[] | select(.body | startswith("<!-- closure-diff -->")) | .id' \
+            | while read -r id; do
+                gh api -X DELETE "repos/${REPO}/issues/comments/${id}"
+              done
+          for c in "${COMMENT_DIR}"/*.md; do
+            [ -e "$c" ] || continue
+            gh pr comment "${PR}" --repo "${REPO}" --body-file "$c"
+          done

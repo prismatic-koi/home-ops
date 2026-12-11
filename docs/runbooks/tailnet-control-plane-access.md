@@ -13,7 +13,7 @@ The registration is host state, not IaC. `tailscale up` with a preauth key is a
 manual step on every host. A NixOS host gets the tailscale service from its
 machine file in `nixos/machines/`. The file sets `--accept-dns=false` at each
 boot. The file of a server (`node0.nix`, `node1.nix`, `node2.nix`) also sets
-`--advertise-routes=10.87.42.2/32` and IP forwarding. On an Ubuntu host, this
+`--advertise-routes=10.87.42.2/32` and IP forwarding. On a host that runs another OS, this
 repository does not manage tailscale. Use this runbook when you rebuild a host
 or you register it again on the tailnet.
 
