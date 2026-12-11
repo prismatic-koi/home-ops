@@ -298,24 +298,12 @@
       // then passes the hybrid string (or the bare digest, when split) to
       // `helm template --version`, which Helm rejects as a non-semver
       // constraint, breaking CI.
-      //
-      // Disable digest pinning for rancher/k3s-upgrade: system-upgrade-controller
-      // substitutes spec.version into the image tag automatically (translating
-      // + -> - for Docker compat), so the image line must stay bare. Pinning a
-      // digest or tag here creates a second Renovate-tracked version marker that
-      // can desync from spec.version and cause upgrade jobs to spin forever.
-      // See #2819, #2876, #2895, #2898 for the full history.
-    },
-    {
-      matchDatasources: ['docker'],
-      matchPackageNames: ['rancher/k3s-upgrade'],
-      pinDigests: false,
     },
     {
       // A k3s minor can wait for CNI support (Cilium) for weeks. A separate
       // PR for the patch makes sure the patch does not wait behind it.
       description: 'Open k3s patch updates in a PR separate from k3s minor updates, so a patch does not wait behind a minor that is blocked on CNI support',
-      matchPackageNames: ['k3s-io/k3s', 'rancher/k3s-upgrade'],
+      matchPackageNames: ['k3s-io/k3s'],
       separateMinorPatch: true,
     },
     {

@@ -63,7 +63,6 @@
       "matchPackageNames": [
         "k3s-io/k3s",
         "rancher/system-upgrade-controller",
-        "rancher/k3s-upgrade",
         "cilium",
         "coredns",
         "traefik",
