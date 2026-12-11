@@ -62,7 +62,6 @@
       "description": "Never auto-merge Tier 1 critical infrastructure",
       "matchPackageNames": [
         "k3s-io/k3s",
-        "rancher/system-upgrade-controller",
         "cilium",
         "coredns",
         "traefik",

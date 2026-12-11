@@ -160,8 +160,7 @@ gh issue edit <number>
   `.github/renovate/automerge.json5`. Patches auto-merge across all packages;
   minor updates auto-merge for Docker images and Helm charts; all GitHub
   Actions updates auto-merge. Carve-outs that always require a human:
-  Tier 1 infrastructure (k3s, system-upgrade-controller,
-  cilium, coredns, traefik, flux, kube-vip (`ghcr.io/kube-vip/kube-vip`)) on
+  Tier 1 infrastructure (k3s, cilium, coredns, traefik, flux, kube-vip (`ghcr.io/kube-vip/kube-vip`)) on
   any update type; Tier 2 infrastructure
   (cert-manager, trust-manager, cloudnative-pg, external-dns,
   longhorn, plus the Tier 1 list) on major/minor;
