@@ -9,8 +9,8 @@ of #3760. It has four procedures:
 |---|---|
 | 1a. Routine update | The weekly `update flake.lock` pull request is ready to deploy. |
 | 1b. Release bump | NixOS publishes a new release (May and November). |
-| 1c. Installation of an agent | You convert an Ubuntu agent host to NixOS. |
-| 1d. Installation of a server | You convert an Ubuntu server host (an etcd member) to NixOS. |
+| 1c. Installation of an agent | You convert an agent host that runs another OS to NixOS. |
+| 1d. Installation of a server | You convert a server host (an etcd member) that runs another OS to NixOS. |
 
 node3 has the agent role. node2 is the first host with the server role. The
 commands in sections 1a, 1b and 1c use node3 as the example. For another
@@ -108,7 +108,7 @@ the same time stop etcd and the API server.
 1. Make sure that the other servers are `Ready`, and that etcd has three
    members. Section 1d, "The etcd commands", gives the command that lists the
    members.
-2. Before step 5 and step 6 of #3760, read #4161 and the phase B incident
+2. Before you restart a server, read #4161 and the phase B incident
    comment of #3760. One lesson of #4161: a drain directly after an uncordon
    sent most pods to one node. After you uncordon a node, wait until the pods
    settle. Then drain the next node.
@@ -479,8 +479,8 @@ replicas from the node, then remove the stale Longhorn disk record.
 
 ## 1d. Installation of a server
 
-A server host is an etcd member. Step 5 of #3760 converted node2 with this
-procedure. Step 6 converts node1, then node0. The commands use node2 as the
+A server host is an etcd member. Steps 5 and 6 of #3760 converted node2, node1 and node0 with this
+procedure. The commands use node2 as the
 host. For node0 or node1, replace `node2` in the commands with the name of
 the host, and `10.87.42.102` with the address of the host. Do not change the
 loop of step 5. It always lists the three servers.
@@ -546,11 +546,8 @@ These facts apply to step 6 of #3760:
   patch release. The release notes of `v1.36.7+k3s1` give no change of the
   etcd data and no change of a storage version. Both releases embed etcd
   `v3.6.14-k3s3`.
-- The etcd snapshots. The format deletes the snapshots on the host. After
-  both installations, node2 is the only server that holds snapshots from
-  before step 6. k3s keeps the 5 newest scheduled snapshots of each server,
-  about 60 hours. If step 6 takes more than about 60 hours, node2 also holds
-  no snapshot from before step 6. Step 1 gives the snapshot check.
+- The etcd snapshots. The format deletes the snapshots on the host. Step 1
+  gives the snapshot check.
 - The VIP. If the host holds the VIP, the kexec moves the VIP to another
   server. On 2026-12-11, node0 held the VIP. So the kexec of node0 moves the
   VIP to node1 or node2. The failover takes about 2 to 15 seconds. The lease
@@ -607,8 +604,7 @@ These facts apply to step 6 of #3760:
 - Read "The bandwidth incident of 2026-12-05" in section 1c.
 - Compare the k3s versions with `kubectl get nodes -o wide`. All servers must
   have the same minor version. The host gets k3s from nixpkgs, and it can be
-  one patch release behind an Ubuntu server. On 2026-12-10, nixpkgs had
-  `v1.36.6+k3s1`, and node0 and node1 ran `v1.36.7+k3s1`.
+  one patch release behind another server.
 - Use the operator machine on the LAN. The installer has no tailscale.
 - Make sure that the host has no hand-applied label that a pod needs. The
   delete of the Node object in step 10 removes every hand-applied label.
@@ -682,9 +678,7 @@ of another server removes a member that runs.
 ### Procedure
 
 1. Make sure that a scheduled etcd snapshot on another server is less than
-   12 hours old. The other server can run NixOS or Ubuntu. In step 6, the
-   other server must be node2, for node1 and for node0. Read only the
-   snapshots of the servers that stay. The format deletes the snapshots of the
+   12 hours old. Read only the snapshots of the servers that stay. The format deletes the snapshots of the
    host.
 
    ```bash
@@ -698,10 +692,8 @@ of another server removes a member that runs.
 
    k3s takes a scheduled snapshot on each server every 12 hours. It keeps the
    snapshot on the disk of that server. The format of the host deletes the
-   snapshots of the host. After the installations of node1 and node0, node2
-   is the only server that holds snapshots from before step 6. k3s keeps the
-   5 newest scheduled snapshots of each server, about 60 hours. node2 took its
-   first scheduled snapshot on NixOS at 12:00 NZDT on 2026-12-11.
+   snapshots of the host. k3s keeps the 5 newest scheduled snapshots of
+   each server, about 60 hours.
 2. Make sure that the last Longhorn backup is recent.
 3. Make sure that `concurrent-replica-rebuild-per-node-limit` is `1`. Use
    step 2 of "Order of the cluster steps (phase B)" in section 1c. Keep the
@@ -1053,8 +1045,9 @@ of another server removes a member that runs.
     ```
 
     CAUTION: Do not start the conversion of the next server before this check
-    passes. If kube-vip fails on every NixOS server, the VIP stops at the
-    kexec of the last Ubuntu server, and Cilium loses the API server.
+    passes. If kube-vip fails on every converted server, the VIP stops at the
+    kexec of the last server that is not converted, and Cilium loses the API
+    server.
 17. Make sure that the cilium-agent log on node2 has no
     `iptables match socket is not available`.
 18. Register node2 in headscale. The installation removed the tailscale state
