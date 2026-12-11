@@ -316,6 +316,8 @@ To bump the release:
 
    ```bash
    nix flake check
+   nix build .#nixosConfigurations.node0.config.system.build.toplevel
+   nix build .#nixosConfigurations.node1.config.system.build.toplevel
    nix build .#nixosConfigurations.node2.config.system.build.toplevel
    nix build .#nixosConfigurations.node3.config.system.build.toplevel
    ```
@@ -499,8 +501,10 @@ replicas from the node, then remove the stale Longhorn disk record.
 
 ## 1d. Installation of a server
 
-A server host is an etcd member. Step 5 of #3760 converts node2 with this
-procedure. Step 6 converts node0 and node1. The commands use node2.
+A server host is an etcd member. Step 5 of #3760 converted node2 with this
+procedure. Step 6 converts node1, then node0. The commands use node2 as the
+host. For node0 or node1, replace `node2` in the commands with the name of
+the host, and `10.87.42.102` with the address of the host.
 
 A server installation has two risks that an agent installation does not have:
 
@@ -525,17 +529,83 @@ the installation.
 | `local-path` volumes | Two on 2026-12-10: the volumes of Prometheus replica 1 and Alertmanager replica 1. Step 8 deletes them. |
 | `--server` of node0 and node1 | `https://10.87.42.102:6443`, the address of node2. |
 
+### Facts about node0 and node1
+
+The operator measured these facts on 2026-12-11 (#4396). Measure them again
+before each installation.
+
+| Item | node0 | node1 |
+|---|---|---|
+| Address | `10.87.42.100`. UniFi gives this fixed address to the MAC address `48:21:0b:36:ac:d4`. UniFi shows `10.87.42.2` as the current address of node0, because node0 holds the VIP. | `10.87.42.101`. UniFi gives this fixed address to the MAC address `48:21:0b:2d:b2:fd`. |
+| Interface | `enp88s0`. The Wi-Fi interface `wlo1` is down. | `enp88s0`. The Wi-Fi interface `wlo1` is down. |
+| Disk | Samsung SSD 980 1TB at `/dev/nvme0n1`. `nvme0n1p1` is the `vfat` ESP (1 GB, mounted at `/boot/efi` on Ubuntu). `nvme0n1p2` is the `ext4` root. | Samsung SSD 980 PRO 1TB at `/dev/nvme0n1`. The same layout as node0. |
+| Machine files | `nixos/machines/node0.nix`, and the hardware file `nixos/machines/node0-hardware.nix`. The hardware file is a placeholder until step 11. | `nixos/machines/node1.nix`, and the hardware file `nixos/machines/node1-hardware.nix`. The hardware file is a placeholder until step 11. |
+| GPU | Intel, device `9a49`. Jellyfin runs on node0. | Intel, device `9a49`. Plex runs on node1. |
+| Tailnet | `tag:ts-cp`. node0 advertises the route `10.87.42.2/32`. headscale ID 11, `100.64.0.10`. | `tag:ts-cp`. node1 advertises the route `10.87.42.2/32`. headscale ID 12, `100.64.0.11`. |
+| `local-path` volumes | The volumes of Prometheus replica 0 and Alertmanager replica 0. The fleet-ingest volume is a Longhorn volume since 2026-12-11 (#4389). | The volume of Prometheus replica 1. |
+| VIP | node0 holds the VIP. It is the holder of the lease `plndr-cp-lock`. | node1 does not hold the VIP. |
+| k3s | `v1.36.7+k3s1` | `v1.36.7+k3s1` |
+
+### Step 6: node1, then node0
+
+Do the procedure below for node1 first. Then do it for node0. Start node0
+only when step 19 of node1 is complete. No other wait is necessary between
+the two installations.
+
+These facts apply to step 6 of #3760:
+
+- The k3s version. After step 6, every server runs the k3s version of
+  nixpkgs. On 2026-12-11, `flake.lock` on `main` gave `v1.36.6+k3s1`, and
+  node0 and node1 ran `v1.36.7+k3s1`. So the control plane moves back one
+  patch release. The release notes of `v1.36.7+k3s1` give no change of the
+  etcd data and no change of a storage version. Both releases embed etcd
+  `v3.6.14-k3s3`.
+- The etcd snapshots. The format deletes the snapshots on the host. After
+  both installations, node2 is the only server that holds snapshots from
+  before step 6. Step 1 gives the snapshot check.
+- The VIP. If the host holds the VIP, the kexec moves the VIP to another
+  server. On 2026-12-11, node0 held the VIP. So the kexec of node0 moves the
+  VIP to node1 or node2. The failover takes about 2 to 15 seconds. The lease
+  of kube-vip has a duration of 15 seconds and a retry period of 2 seconds
+  (`kubernetes/cluster0/bootstrap/kube-vip/kube-vip.yaml`). During the
+  failover, a request to `https://10.87.42.2:6443` fails.
+- Plex and Jellyfin. Each needs a node with an Intel GPU: the
+  `nodeSelector` `intel.feature.node.kubernetes.io/gpu: "true"` and a limit
+  of `gpu.intel.com/i915: 1`. All four nodes have an Intel GPU. node0, node1
+  and node2 have the device `9a49`, and node3 has the device `9b41`. So the
+  drain of node0 or node1 can move Plex or Jellyfin to any other node.
+- The Longhorn eviction. `replica-soft-anti-affinity` is `false`, so each
+  replica goes to the node that holds no replica of its volume. On
+  2026-12-11, node2 held 1 replica, and node0, node1 and node3 held 25 or 26
+  each. So node2 receives almost all replicas of node1. If node1 holds no
+  replica after its installation, node1 receives the replicas of node0. In
+  steps 4 and 5, use the node that receives the replicas in place of node3.
+- The `local-path` volumes. In steps 8.3 and 8.5, use the volumes and the
+  pods that the list of step 8.1 shows on the host. The operator accepts the
+  loss of Prometheus history (#4396):
+  - The installation of node1 deletes the volume of Prometheus replica 1.
+    Replica 1 then starts with no data. Replica 0 on node0 keeps 7 days.
+  - The installation of node0 deletes the volumes of Prometheus replica 0
+    and Alertmanager replica 0. After that, Prometheus holds only the data
+    that replica 1 collected after the installation of node1. Alertmanager
+    replica 1 runs on node3 and keeps its data.
+- The fleet-ingest volume. The PVC
+  `prometheus-fleet-ingest-db-prometheus-fleet-ingest-0` is a Longhorn
+  volume since 2026-12-11 (#4389). Before the kexec of node0, step 8.6
+  makes sure of this again.
+
 ### Before you start
 
 - Do steps 1 to 7 of "Installation procedure for a new host" in
-  `nixos/modules/README.md`. The recipient of node2 is already in the
-  `nixos/` rule of `.sops.yaml` (#4367). Run `sops updatekeys` on every sops
-  file under `nixos/`, and merge the change. Then make sure that each file
-  holds the recipient of node2 (step 5 of that procedure).
+  `nixos/modules/README.md`. The recipients of node0, node1 and node2 are
+  already in the `nixos/` rule of `.sops.yaml` (#4367, #4396). Run
+  `sops updatekeys` on every sops file under `nixos/`, and merge the change.
+  Then make sure that each file holds the recipient of the host (step 5 of
+  that procedure).
 - Read "The bandwidth incident of 2026-12-05" in section 1c.
 - Compare the k3s versions with `kubectl get nodes -o wide`. All servers must
-  have the same minor version. node2 gets k3s from nixpkgs, and it can be one
-  patch release behind node0 and node1. On 2026-12-10, nixpkgs had
+  have the same minor version. The host gets k3s from nixpkgs, and it can be
+  one patch release behind an Ubuntu server. On 2026-12-10, nixpkgs had
   `v1.36.6+k3s1`, and node0 and node1 ran `v1.36.7+k3s1`.
 - Use the operator machine on the LAN. The installer has no tailscale.
 
@@ -544,16 +614,17 @@ the installation.
 The window starts at step 9 (the kexec). It ends at step 14, when etcd has
 three members again.
 
-CAUTION: In the window, do not restart k3s on node0 or node1, and do not
-reboot them. etcd has two running members, and it needs both for quorum. If
-one stops, the API server stops until it runs again.
+CAUTION: In the window, do not restart k3s on the two other servers, and do
+not reboot them. etcd has two running members, and it needs both for quorum.
+If one stops, the API server stops until it runs again. On a NixOS server, a
+switch with a k3s change also restarts k3s.
 
 CAUTION: In the window, do not merge a k3s pull request from Renovate. The
-system-upgrade-controller then restarts k3s on node0 and node1.
+system-upgrade-controller then restarts k3s on the Ubuntu servers.
 
-If node0 or node1 restarts in the window, k3s starts again from its etcd
-data. It does not need its `--server` address, which is the address of node2
-(#4367). The API server comes back when both servers run.
+If one of the two other servers restarts in the window, k3s starts again from
+its etcd data. It does not need its `--server` address (#4367). The API
+server comes back when both servers run.
 
 ### The etcd commands
 
@@ -566,7 +637,8 @@ ssh node0 curl -sk https://127.0.0.1:6443/db/info \
 
 k3s answers `/db/info` only for a request from the same host or with a
 server credential. So the command runs `curl` on node0 through `ssh`. You can
-use node1 in place of node0.
+use any server that is not the host in place of node0. For the installation
+of node0, use node2.
 
 To remove the etcd member of node2, delete its Node object:
 
@@ -578,25 +650,28 @@ When you delete the Node object of an etcd server, k3s removes the etcd member
 of that server. The command returns after the removal.
 
 CAUTION: Read the node name again before you run the delete command. A delete
-of node0 or node1 removes a member that runs.
+of another server removes a member that runs.
 
 ### Procedure
 
-1. Make sure that a scheduled etcd snapshot on node0 or node1 is less than 12
-   hours old:
+1. Make sure that a scheduled etcd snapshot on another server is less than
+   12 hours old. The other server can run NixOS or Ubuntu. In step 6, the
+   other server must be node2, for node1 and for node0.
 
    ```bash
    kubectl get etcdsnapshotfiles.k3s.cattle.io --sort-by=.status.creationTime
    ```
 
    Read the last lines. A scheduled snapshot has the name
-   `etcd-snapshot-<node>-<timestamp>`. The newest snapshot of node0 or node1
-   must have a `CREATIONTIME` of less than `12h`. If it does not, stop, and
-   find the cause.
+   `etcd-snapshot-<node>-<timestamp>`. The newest snapshot of the other
+   server must have a `CREATIONTIME` of less than `12h`. If it does not,
+   stop, and find the cause.
 
    k3s takes a scheduled snapshot on each server every 12 hours. It keeps the
-   snapshot on the disk of that server. The format of node2 deletes the
-   snapshots of node2.
+   snapshot on the disk of that server. The format of the host deletes the
+   snapshots of the host. After the installations of node1 and node0, node2
+   is the only server that holds snapshots from before step 6. node2 took its
+   first scheduled snapshot on NixOS at 12:00 NZDT on 2026-12-11.
 2. Make sure that the last Longhorn backup is recent.
 3. Make sure that `concurrent-replica-rebuild-per-node-limit` is `1`. Use
    step 2 of "Order of the cluster steps (phase B)" in section 1c. Keep the
@@ -720,9 +795,26 @@ of node0 or node1 removes a member that runs.
       Each new PVC must be `Bound`. Each pod must be `Running` on a node that
       is not node2. Run the command of substep 1 again: it must show no
       volume on node2.
-9. Boot the installer. This step starts the window. Use step 1 of "Two-pass
-   remote installation of node3" in `nixos/modules/README.md`, with node2
-   and its address:
+   6. If the host is node0, make sure that the fleet-ingest PVC is a
+      Longhorn volume. These commands must print
+      `longhorn driver.longhorn.io`:
+
+      ```bash
+      pv=$(kubectl -n monitoring get pvc \
+        prometheus-fleet-ingest-db-prometheus-fleet-ingest-0 \
+        -o jsonpath='{.spec.volumeName}')
+      kubectl get pv "$pv" \
+        -o jsonpath='{.spec.storageClassName} {.spec.csi.driver}{"\n"}'
+      ```
+
+      CAUTION: If the commands print another value or fail, stop. Do not do
+      the kexec of step 9. A `local-path` volume of this PVC on node0 holds
+      up to 90 days of fleet data, and the format deletes it.
+9. Boot the installer. This step starts the window.
+
+   Before the kexec, do the snapshot check of step 1 again. The eviction can
+   take more than 12 hours. Then use step 1 of "Two-pass remote installation
+   of node3" in `nixos/modules/README.md`, with node2 and its address:
 
    ```bash
    nixos-anywhere --phases kexec --flake .#node2 <user>@10.87.42.102
@@ -734,7 +826,8 @@ of node0 or node1 removes a member that runs.
    the alias: `ssh -G node2 | grep -E '^(hostname|identityfile) '`.
 
    k3s, etcd and kube-vip stop on node2. If node2 held the VIP, the VIP moves
-   to node0 or node1 after some seconds.
+   to another server after about 2 to 15 seconds. On 2026-12-11, node0 held
+   the VIP (see "Step 6: node1, then node0").
 
    After the kexec, node2 does not answer ping, and the ssh alias `node2`
    hangs. This is correct: the alias uses the tailnet address, and the
@@ -749,9 +842,9 @@ of node0 or node1 removes a member that runs.
     1. List the etcd members. The list must hold three members. The member
        of node2 has the peer URL `https://10.87.42.102:2380`.
     2. Delete the Node object: `kubectl delete node node2`.
-    3. List the etcd members again. The list must hold two members: node0 and
-       node1. If the member of node2 is still in the list, stop. Do not format
-       the disk.
+    3. List the etcd members again. The list must hold two members: the two
+       other servers. If the member of node2 is still in the list, stop. Do
+       not format the disk.
     4. Delete the Longhorn node:
 
        ```bash
@@ -851,10 +944,10 @@ of node0 or node1 removes a member that runs.
     `kubectl --server https://10.87.42.2:6443 get --raw /livez`. It must print
     `ok`.
 
-    These two checks do not prove that kube-vip on node2 works. node0 or node1
-    can hold the VIP, and the pod stays `Running` when kube-vip cannot reach
-    the API server. So make sure that kube-vip on node2 is in the
-    leader election:
+    These two checks do not prove that kube-vip on node2 works. Another
+    server can hold the VIP, and the pod stays `Running` when kube-vip
+    cannot reach the API server. So make sure that kube-vip on node2 is in
+    the leader election:
 
     ```bash
     kubectl -n kube-system logs kube-vip-node2 \
@@ -951,6 +1044,6 @@ of node0 or node1 removes a member that runs.
 
 ### If the installation fails in the window
 
-The cluster runs on node0 and node1. The window rules stay in effect until
-etcd has three members again. Correct the fault, and do the remaining steps
-again from the step that failed.
+The cluster runs on the two other servers. The window rules stay in effect
+until etcd has three members again. Correct the fault, and do the remaining
+steps again from the step that failed.
