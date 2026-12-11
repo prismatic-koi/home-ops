@@ -22,11 +22,9 @@ Carve-outs that always require a human (i.e. show up here):
   `k3s-io/k3s`, `cilium`,
   `coredns`, `traefik`, `fluxcd/flux2`, `ghcr.io/fluxcd/flux-manifests`,
   `ghcr.io/kube-vip/kube-vip`.
-- **kube-vip** (`ghcr.io/kube-vip/kube-vip`) — TEMPORARY hold. A rule in
-  `.github/renovate.json5` disables Renovate for it, so no kube-vip PR opens.
-  The rule holds the static-pod manifest at `v1.2.3`, the version that every
-  server runs, until step 6 of #3760 is complete (#4367). If a kube-vip PR
-  appears, the hold does not work. Do not merge the PR.
+- **kube-vip** (`ghcr.io/kube-vip/kube-vip`) — Tier 1. A merge changes no
+  server. After the merge, the operator deploys the update with
+  `docs/runbooks/kube-vip-update.md`.
 - **Tier 2 infrastructure** — major/minor only (patches still auto-merge):
   `cert-manager`, `trust-manager`, `cilium`, `cloudnative-pg`, `coredns`,
   `external-dns`, `traefik`, `longhorn`.

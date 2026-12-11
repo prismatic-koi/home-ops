@@ -200,15 +200,6 @@
       internalChecksFilter: 'strict',
     },
     {
-      // Hold kube-vip at v1.2.3 until step 6 of #3760 is complete. node0 and
-      // node1 run v1.2.3 from a manual copy of the static-pod manifest, and
-      // node2 must start on the same version (#4367). When you remove this
-      // rule, keep the Tier 1 carve-out in .github/renovate/automerge.json5.
-      description: 'Hold ghcr.io/kube-vip/kube-vip at v1.2.3 until step 6 of #3760: open no kube-vip pull request',
-      matchPackageNames: ['ghcr.io/kube-vip/kube-vip'],
-      enabled: false,
-    },
-    {
       // Never propose loki chart v7+ bumps. The `loki` chart in
       // grafana/helm-charts went GEL-only from v7.0.0 -- maintained for
       // Grafana Enterprise Logs users only -- with OSS installs redirected to

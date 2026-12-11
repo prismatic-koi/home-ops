@@ -57,7 +57,7 @@
     // Tier 1: Never automerge critical cluster infrastructure (any update type).
     // kube-vip holds the API server VIP, and Cilium reaches the API server
     // through it. A merge reaches no server by itself: each server needs a
-    // manual copy or a NixOS switch.
+    // NixOS switch (docs/runbooks/kube-vip-update.md).
     {
       "description": "Never auto-merge Tier 1 critical infrastructure",
       "matchPackageNames": [

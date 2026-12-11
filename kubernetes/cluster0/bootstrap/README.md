@@ -49,8 +49,7 @@ change to this file reaches the server at its next NixOS switch.
 No server needs a manual copy. An agent (node3) runs no
 kube-vip pod.
 
-A Renovate rule holds the image at `v1.2.3`, the version that every server
-runs, until step 6 of #3760 is complete (#4367).
+To deploy a change of the manifest, use `docs/runbooks/kube-vip-update.md`.
 
 CAUTION: Do not run two kube-vip processes on one node. The lease identity is
 the node name, so both processes act as the holder, and both announce the VIP.
