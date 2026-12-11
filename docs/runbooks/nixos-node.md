@@ -50,7 +50,7 @@ If you are not sure, use the reboot path.
 
 Every node gets k3s from the `k3s_1_36` package of nixpkgs, through the
 same `flake.lock` update. No other path upgrades k3s on a node. #4408
-removed `system-upgrade-controller`.
+removed the k3s upgrade plans of `system-upgrade-controller`.
 
 A kubelet older than the API server is in the supported version skew. A
 kubelet newer than the API server is not supported.
