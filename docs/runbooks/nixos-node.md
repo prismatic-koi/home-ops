@@ -48,35 +48,21 @@ If you are not sure, use the reboot path.
 
 ### Check the k3s version first
 
-While the cluster is mixed, the k3s versions differ. Renovate and
-`system-upgrade-controller` upgrade the Ubuntu servers. The NixOS nodes get
-k3s from the `k3s_1_36` package of nixpkgs. On 2026-12-05, node0, node1 and
-node2 ran `v1.36.7+k3s1`, and node3 ran `v1.36.6+k3s1`, because nixpkgs had
-not packaged 1.36.7.
+Every node gets k3s from the `k3s_1_36` package of nixpkgs, through the
+same `flake.lock` update. No other path upgrades k3s on a node. #4408
+removed `system-upgrade-controller`.
 
 A kubelet older than the API server is in the supported version skew. A
 kubelet newer than the API server is not supported.
 
-If the closure diff shows a k3s change that raises the k3s version of a NixOS
-node, do this check before you deploy:
+If the closure diff shows a k3s change, deploy the update to the servers
+(node0, node1, node2) before the agent (node3). The kubelet of an agent can
+connect to the API server of any server, so an agent must not run a newer
+k3s than a server. To read the k3s version of each node:
 
 ```bash
 kubectl get nodes -o wide
 ```
-
-Every Ubuntu server must already run the new k3s version or a later one. If
-an Ubuntu server runs an older version, merge and roll out the Renovate k3s
-pull request for the Ubuntu servers first. Then deploy the `flake.lock`
-update.
-
-A NixOS server (node2) gets k3s from the same `flake.lock` update as the
-NixOS agent (node3), so the Renovate pull request does not upgrade it.
-Deploy the update to the NixOS servers before the NixOS agents. The kubelet
-of an agent can connect to the API server of any server, so an agent must
-not run a newer k3s than a server.
-
-This rule ends when step 6 of #3760 converts the servers. After that, no
-Ubuntu server upgrades k3s on its own.
 
 ### Before you deploy
 
@@ -113,26 +99,16 @@ Ubuntu server upgrades k3s on its own.
 node0, node1 and node2 are etcd members, and etcd needs two of the three for
 quorum. A reboot of a server stops its etcd member. A switch that changes
 k3s (the package or the flags) restarts k3s, and so restarts its etcd
-member. While the cluster is mixed, `concurrency: 1` of `server-plan`
-covers only the Ubuntu servers. It does not see a NixOS server.
+member.
 
 CAUTION: Before you reboot a NixOS server, or switch it to a system with a
 k3s change, make sure that no other server restarts. Two servers down at
 the same time stop etcd and the API server.
 
-1. Make sure that no k3s upgrade of the system-upgrade-controller runs.
-   `server-plan` must show `COMPLETE` `True`, and no job runs:
-
-   ```bash
-   kubectl -n system-upgrade get plans,jobs
-   ```
-
-2. Do not merge a k3s pull request from Renovate until the NixOS server is
-   `Ready` again. A merge makes `server-plan` restart k3s on node0 and node1.
-3. Make sure that the other servers are `Ready`, and that etcd has three
+1. Make sure that the other servers are `Ready`, and that etcd has three
    members. Section 1d, "The etcd commands", gives the command that lists the
    members.
-4. Before step 5 and step 6 of #3760, read #4161 and the phase B incident
+2. Before step 5 and step 6 of #3760, read #4161 and the phase B incident
    comment of #3760. One lesson of #4161: a drain directly after an uncordon
    sent most pods to one node. After you uncordon a node, wait until the pods
    settle. Then drain the next node.
@@ -427,14 +403,8 @@ no drain. So do these steps first:
 4. Request the eviction of the replicas on the node, and disable scheduling
    on the node in Longhorn. Wait until the node holds 0 replicas and every
    volume reports `healthy`.
-5. Add the label `node.home-ops/os=nixos` to the node:
-
-   ```bash
-   kubectl label node node3 node.home-ops/os=nixos
-   ```
-
-   This keeps the `system-upgrade-controller` plans off the node.
-   `k3s-node.nix` sets the label again when the node registers.
+5. No step. #4408 removed this step. The step numbers stay, so that the
+   references to the later steps stay correct.
 6. If the node holds a `local-path` volume, delete it. The format deletes its
    directory. On node3, this was the Prometheus PVC
    `monitoring/prometheus-prometheus-kube-prometheus-db-prometheus-prometheus-kube-prometheus-1`.
@@ -678,9 +648,6 @@ not reboot them. etcd has two running members, and it needs both for quorum.
 If one stops, the API server stops until it runs again. On a NixOS server, a
 switch with a k3s change also restarts k3s.
 
-CAUTION: In the window, do not merge a k3s pull request from Renovate. The
-system-upgrade-controller then restarts k3s on the Ubuntu servers.
-
 If one of the two other servers restarts in the window, k3s starts again from
 its etcd data. It does not need its `--server` address (#4367). The API
 server comes back when both servers run.
@@ -787,12 +754,8 @@ of another server removes a member that runs.
    reports `healthy`. Keep `concurrent-replica-rebuild-per-node-limit` at `1`
    during the eviction (step 3, and "The bandwidth incident of 2026-12-05" in
    section 1c). The rebuilds run one at a time, so expect hours.
-7. Add the label `node.home-ops/os=nixos` to node2. The label keeps
-   `server-plan` of the system-upgrade-controller off node2:
-
-   ```bash
-   kubectl label node node2 node.home-ops/os=nixos
-   ```
+7. No step. #4408 removed this step. The step numbers stay, so that the
+   references to the later steps stay correct.
 
 8. Delete the `local-path` volumes on node2, and drain node2. The format
    deletes the directory of a `local-path` volume, and a pod with such a

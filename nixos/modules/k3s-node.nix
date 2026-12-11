@@ -43,9 +43,11 @@ in
         # A server with etcd data starts without this address (#4367).
         serverAddr = "https://${controlPlaneIP}:6443";
         tokenFile = config.sops.secrets.k3s-token.path;
-        # The system-upgrade-controller plans skip a node with this label
-        # (#4313). k3s sets it at registration, so the label comes back when
-        # the Node object is deleted and the node joins again.
+        # The label marks the OS of the node. No workload reads it. Do not
+        # remove it to tidy up: a change of nodeLabel restarts k3s on each
+        # server at the next switch. k3s sets it at registration, so the
+        # label comes back when the Node object is deleted and the node
+        # joins again.
         nodeLabel = [ "node.home-ops/os=nixos" ];
       };
 

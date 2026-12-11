@@ -19,7 +19,7 @@ without human involvement:
 Carve-outs that always require a human (i.e. show up here):
 
 - **Tier 1 critical infrastructure** — never auto-merges, any update type:
-  `k3s-io/k3s`, `system-upgrade-controller`, `rancher/k3s-upgrade`, `cilium`,
+  `k3s-io/k3s`, `system-upgrade-controller`, `cilium`,
   `coredns`, `traefik`, `fluxcd/flux2`, `ghcr.io/fluxcd/flux-manifests`,
   `ghcr.io/kube-vip/kube-vip`.
 - **kube-vip** (`ghcr.io/kube-vip/kube-vip`) — TEMPORARY hold. A rule in
