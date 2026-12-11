@@ -86,6 +86,14 @@ Ubuntu server upgrades k3s on its own.
    ssh config sets the identity file for the alias. A raw IP address needs an
    ssh agent that holds the key.
 
+   `nh os switch` and `nh os boot` with `--target-host ben@<LAN address>`
+   fail with `Permission denied (publickey)`, because `nh` takes no `-i`.
+   Start an ssh agent and add the key, or use the alias:
+
+   ```bash
+   eval "$(ssh-agent)"; ssh-add <identity file>
+   ```
+
    The alias must point at the current tailnet address of the node. A
    reinstalled node gets a new tailnet address, and the old alias then fails
    with `No route to host`. Ask the nixos-config coordinator to change the
@@ -632,6 +640,33 @@ These facts apply to step 6 of #3760:
   one patch release behind an Ubuntu server. On 2026-12-10, nixpkgs had
   `v1.36.6+k3s1`, and node0 and node1 ran `v1.36.7+k3s1`.
 - Use the operator machine on the LAN. The installer has no tailscale.
+- Make sure that the host has no hand-applied label that a pod needs. The
+  delete of the Node object in step 10 removes every hand-applied label.
+  List the labels that only the host has:
+
+  ```bash
+  kubectl get nodes -o json | jq -r --arg n <host> '[.items[]|{n:.metadata.name,l:(.metadata.labels|keys)}] as $a | ($a[]|select(.n==$n).l) - ([$a[]|select(.n!=$n).l[]]|unique) | .[]'
+  ```
+
+  Then list every pod whose node affinity or node selector matches only the
+  host. A USB device in the host is a cause. On 2026-12-12, the ConBee II
+  USB stick was in node0, and the pod `zigbee2mqtt` required the label
+  `app=zigbee-controller`, which the operator had applied to node0 by hand.
+  The drain left the pod `Pending` (#4406). If a pod needs such a label,
+  change the pod to select a label that the cluster sets, for example the
+  NFD USB label, before you start.
+- Make sure that Secure Boot is off on the host. The installer kernel and
+  systemd-boot are not signed. With Secure Boot on, the kexec fails with
+  `kexec_file: Enforced kernel signature verification failed (-61)`. Run:
+
+  ```bash
+  ssh <host> mokutil --sb-state
+  ```
+
+  The output must be `SecureBoot disabled`. If it is not, turn Secure Boot
+  off in the firmware. This change needs physical access. The power-off of
+  a server for the firmware starts the window (one etcd member down), so
+  read "The window with two etcd members" first.
 
 ### The window with two etcd members
 
@@ -662,7 +697,8 @@ ssh node0 curl -sk https://127.0.0.1:6443/db/info \
 k3s answers `/db/info` only for a request from the same host or with a
 server credential. So the command runs `curl` on node0 through `ssh`. You can
 use any server that is not the host in place of node0. For the installation
-of node0, use node2.
+of node0, use node2. Run the member list on a server other than the host
+under conversion. The host stops k3s at the kexec.
 
 To remove the etcd member of node2, delete its Node object:
 
@@ -680,7 +716,9 @@ of another server removes a member that runs.
 
 1. Make sure that a scheduled etcd snapshot on another server is less than
    12 hours old. The other server can run NixOS or Ubuntu. In step 6, the
-   other server must be node2, for node1 and for node0.
+   other server must be node2, for node1 and for node0. Read only the
+   snapshots of the servers that stay. The format deletes the snapshots of the
+   host.
 
    ```bash
    kubectl get etcdsnapshotfiles.k3s.cattle.io --sort-by=.status.creationTime
@@ -789,6 +827,18 @@ of another server removes a member that runs.
       kubectl cordon node2
       ```
 
+      Then read the CNPG primaries. The PodDisruptionBudgets `*-primary`
+      allow 0 disruptions, so a primary on the host blocks the drain. After
+      the cordon, CNPG switches each primary to a replica on another node.
+      This takes about one minute:
+
+      ```bash
+      kubectl get pods -n databases -l cnpg.io/instanceRole=primary -o wide
+      ```
+
+      No primary must run on node2. If one does, wait, and run the command
+      again. Do not drain before then.
+
    3. Delete each PVC that the list shows on node2. CAUTION: Run each delete
       command one time only. A second run deletes the new PVC that the
       StatefulSet creates.
@@ -802,7 +852,7 @@ of another server removes a member that runs.
 
       Each PVC stays `Terminating` until the drain stops its pod. The PV has
       the reclaim policy `Delete`, so Kubernetes deletes it with the PVC.
-   4. Drain node2:
+   4. When no CNPG primary runs on node2, drain node2:
 
       ```bash
       kubectl drain node2 --ignore-daemonsets --delete-emptydir-data
@@ -870,7 +920,9 @@ of another server removes a member that runs.
 
    k3s, etcd and kube-vip stop on node2. If node2 held the VIP, the VIP moves
    to another server after about 2 to 15 seconds. On 2026-12-11, node0 held
-   the VIP (see "Step 6: node1, then node0").
+   the VIP (see "Step 6: node1, then node0"). The VIP move is expected. On
+   2026-12-12, node2 took the VIP within the lease timings when node0 shut
+   down.
 
    After the kexec, node2 does not answer ping, and the ssh alias `node2`
    hangs. This is correct: the alias uses the tailnet address, and the
@@ -918,12 +970,35 @@ of another server removes a member that runs.
     6. Replace the whole placeholder file `nixos/machines/node2-hardware.nix`
        with the output. Commit the file in a pull request. Merge the pull
        request before step 12.
-12. Install NixOS and restart node2. Use README steps 4 and 5, with
+12. Install NixOS and restart node2. Before the install, make sure of three
+    facts: the pull request of step 11 is merged, the checkout is on the
+    updated `main`, and the placeholder is gone:
+
+    ```bash
+    git switch main && git pull
+    grep -c CAUTION nixos/machines/node2-hardware.nix
+    ```
+
+    The `grep` command must print `0`. On 2026-12-11, node1 booted from `main`
+    with the placeholder hardware file, because the hardware pull request was
+    not merged. Then use README steps 4 and 5, with
     `--flake .#node2 root@10.87.42.102`. Add `-i <identity file>` to the
     `nixos-anywhere` command if no ssh agent holds the key.
 13. After the first boot, do these steps from the LAN:
     1. Remove the old host key: `ssh-keygen -R 10.87.42.102`.
     2. Log in as `ben`: `ssh ben@10.87.42.102`.
+       Make sure that the running system is the system that `main`
+       evaluates. These two outputs must be equal:
+
+       ```bash
+       ssh ben@10.87.42.102 readlink /run/current-system
+       nix eval --raw .#nixosConfigurations.node2.config.system.build.toplevel.outPath
+       ```
+
+       Run the second command on the operator machine, on `main`.
+       Check the mounts with `sudo`, because `/boot` has `dmask=0077`:
+       `ssh ben@10.87.42.102 sudo findmnt /boot /`. Before the first
+       access, `/boot` can show as `autofs` (systemd GPT auto-mount).
     3. Make sure that systemd-boot is first in the firmware boot order. Run
        `sudo bootctl status`. The first entry in the list of boot loaders in
        EFI variables must be `Linux Boot Manager`. node2 has no `efibootmgr`.
@@ -1022,13 +1097,15 @@ of another server removes a member that runs.
 18. Register node2 in headscale. The installation removed the tailscale state
     of node2. Run each `headscale` command in the headscale pod, as in
     `docs/runbooks/tailnet-control-plane-access.md`:
-    1. Mint a preauth key with the tag `tag:ts-cp`. The tag belongs to the
+    1. Mint a single-use preauth key with the tag `tag:ts-cp`. Do not add
+       `--reusable`. The key auto-approves the VIP route, so keep it out of
+       chats and logs. The tag belongs to the
        headscale user `homeops`. `<user-id>` is the numeric ID of `homeops`
        from `headscale users list` (ID 2 on 2026-12-11):
 
        ```bash
        kubectl -n networking exec statefulset/headscale -- \
-         headscale preauthkeys create --user <user-id> --tags tag:ts-cp --reusable
+         headscale preauthkeys create --user <user-id> --tags tag:ts-cp
        ```
 
     2. On node2, run `tailscale up` with the flags for node0, node1 and node2:
@@ -1042,6 +1119,15 @@ of another server removes a member that runs.
        ```
 
        Do not add `--advertise-tags`. The tag comes from the preauth key.
+       `tailscale up` on a server prints `Warning: UDP GRO forwarding is
+       suboptimally configured on enp88s0`. This warning is expected (#4398).
+
+       After `tailscale up`, expire the key:
+
+       ```bash
+       kubectl -n networking exec statefulset/headscale -- \
+         headscale preauthkeys expire --user <user-id> <key>
+       ```
     3. Read the node list. Note the ID of the old node2 and the ID of the
        new node, which has the name `node2-1`:
 
@@ -1077,6 +1163,10 @@ of another server removes a member that runs.
        changed from `100.64.0.12` to `100.64.0.13`. The old ssh alias then
        fails with `No route to host`. Do not edit the ssh config by hand.
        Ask the nixos-config coordinator to change the ssh alias of node2.
+       headscale can give a new node the old address of another node. On
+       2026-12-11, node1 got `100.64.0.12`, the old address of node2. The
+       alias change must name the new address that you read from
+       `headscale nodes list`.
 19. Make sure that every Longhorn volume reports `healthy`:
 
     ```bash

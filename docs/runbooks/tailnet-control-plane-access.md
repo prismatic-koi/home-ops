@@ -53,8 +53,11 @@ headscale user `homeops`. `<user-id>` is the numeric ID of `homeops` from
 `headscale users list` (ID 2 on 2026-12-11):
 
 ```bash
-headscale preauthkeys create --user <user-id> --tags tag:ts-cp --reusable
+headscale preauthkeys create --user <user-id> --tags tag:ts-cp
 ```
+
+The key is single-use. Do not add `--reusable`. After `tailscale up`, expire the
+key with `headscale preauthkeys expire --user <user-id> <key>`.
 
 Copy the key that the command prints. Then run this on the host, as root:
 
@@ -86,8 +89,11 @@ Mint a preauth key that carries `tag:ts-node`. Use the user `homeops`, as for
 `tag:ts-cp`:
 
 ```bash
-headscale preauthkeys create --user <user-id> --tags tag:ts-node --reusable
+headscale preauthkeys create --user <user-id> --tags tag:ts-node
 ```
+
+The key is single-use. Do not add `--reusable`. After `tailscale up`, expire the
+key with `headscale preauthkeys expire --user <user-id> <key>`.
 
 Copy the key that the command prints. Then run this on node3, as root:
 
