@@ -543,7 +543,7 @@ before each installation.
 | Machine files | `nixos/machines/node0.nix`, and the hardware file `nixos/machines/node0-hardware.nix`. The hardware file is a placeholder until step 11. | `nixos/machines/node1.nix`, and the hardware file `nixos/machines/node1-hardware.nix`. The hardware file is a placeholder until step 11. |
 | GPU | Intel, device `9a49`. Jellyfin runs on node0. | Intel, device `9a49`. Plex runs on node1. |
 | Tailnet | `tag:ts-cp`. node0 advertises the route `10.87.42.2/32`. headscale ID 11, `100.64.0.10`. | `tag:ts-cp`. node1 advertises the route `10.87.42.2/32`. headscale ID 12, `100.64.0.11`. |
-| `local-path` volumes | The volumes of Prometheus replica 0 and Alertmanager replica 0. The fleet-ingest volume is a Longhorn volume since 2026-12-11 (#4389). | The volume of Prometheus replica 1. |
+| `local-path` volumes | The volumes of Prometheus replica 0 and Alertmanager replica 0. The fleet-ingest volume became a Longhorn volume on 2026-12-11 (#4389). | The volume of Prometheus replica 1. |
 | VIP | node0 holds the VIP. It is the holder of the lease `plndr-cp-lock`. | node1 does not hold the VIP. |
 | k3s | `v1.36.7+k3s1` | `v1.36.7+k3s1` |
 
@@ -570,7 +570,9 @@ These facts apply to step 6 of #3760:
   `v3.6.14-k3s3`.
 - The etcd snapshots. The format deletes the snapshots on the host. After
   both installations, node2 is the only server that holds snapshots from
-  before step 6. Step 1 gives the snapshot check.
+  before step 6. k3s keeps the 5 newest scheduled snapshots of each server,
+  about 60 hours. If step 6 takes more than about 60 hours, node2 also holds
+  no snapshot from before step 6. Step 1 gives the snapshot check.
 - The VIP. If the host holds the VIP, the kexec moves the VIP to another
   server. On 2026-12-11, node0 held the VIP. So the kexec of node0 moves the
   VIP to node1 or node2. The failover takes about 2 to 15 seconds. The lease
@@ -612,8 +614,8 @@ These facts apply to step 6 of #3760:
     that replica 1 collected after the installation of node1. Alertmanager
     replica 1 runs on node3 and keeps its data.
 - The fleet-ingest volume. The PVC
-  `prometheus-fleet-ingest-db-prometheus-fleet-ingest-0` is a Longhorn
-  volume since 2026-12-11 (#4389). Before the kexec of node0, step 8.6
+  `prometheus-fleet-ingest-db-prometheus-fleet-ingest-0` became a Longhorn
+  volume on 2026-12-11 (#4389). Before the kexec of node0, step 8.6
   makes sure of this again.
 
 ### Before you start
@@ -692,7 +694,8 @@ of another server removes a member that runs.
    k3s takes a scheduled snapshot on each server every 12 hours. It keeps the
    snapshot on the disk of that server. The format of the host deletes the
    snapshots of the host. After the installations of node1 and node0, node2
-   is the only server that holds snapshots from before step 6. node2 took its
+   is the only server that holds snapshots from before step 6. k3s keeps the
+   5 newest scheduled snapshots of each server, about 60 hours. node2 took its
    first scheduled snapshot on NixOS at 12:00 NZDT on 2026-12-11.
 2. Make sure that the last Longhorn backup is recent.
 3. Make sure that `concurrent-replica-rebuild-per-node-limit` is `1`. Use
@@ -907,8 +910,9 @@ of another server removes a member that runs.
 
     2. Log in to the installer: `ssh -i <identity file> root@10.87.42.102`.
     3. Run `lsblk -f /dev/nvme0n1`. Make sure that the disk has the layout in
-       "Facts about node2": `nvme0n1p1` is the `vfat` ESP, and `nvme0n1p2` is
-       the `ext4` root. If the layout is different, stop. Do not format.
+       "Facts about node2" or "Facts about node0 and node1": `nvme0n1p1` is
+       the `vfat` ESP, and `nvme0n1p2` is the `ext4` root. If the layout is
+       different, stop. Do not format.
     4. Format and mount the root partition. Use README steps 2.4 and 2.5.
     5. Get the hardware configuration. Use README step 3.
     6. Replace the whole placeholder file `nixos/machines/node2-hardware.nix`
