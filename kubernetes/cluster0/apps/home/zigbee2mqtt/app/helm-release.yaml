@@ -208,10 +208,9 @@ spec:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
-            # note: label node like this 
-            # kubectl label nodes k3s-agent5 app=zigbee-controller
+            # NFD sets this label from the ConBee II USB device.
             - matchExpressions:
-              - key: app
+              - key: feature.node.kubernetes.io/usb-02_1cf1_0030.present
                 operator: In
                 values:
-                - zigbee-controller
+                - "true"
