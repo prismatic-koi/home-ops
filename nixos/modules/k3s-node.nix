@@ -62,7 +62,7 @@ in
       # Pacific/Auckland. Without this value, NixOS uses UTC.
       time.timeZone = "Pacific/Auckland";
 
-      # The Ubuntu nodes use 65536, and the kernel default is 16384. The NixOS
+      # The value 65536 matches the earlier nodes, and the kernel default is 16384. The NixOS
       # default already sets max_user_instances and max_user_watches to 524288.
       boot.kernel.sysctl."fs.inotify.max_queued_events" = 65536;
 
@@ -127,11 +127,9 @@ in
           "gateway-api-crd"
         ];
         # Cilium runs with kubeProxyReplacement, so kube-proxy is not needed.
-        # --disable-kube-proxy is a server flag. The Ubuntu servers run
-        # kube-proxy until steps 5 and 6 convert them. An agent reads the
-        # setting at each start from the server that answers it. While the
-        # servers differ, node3 can run kube-proxy after one start and not
-        # after the next. Cilium handles service traffic either way.
+        # --disable-kube-proxy is a server flag. Every server
+        # sets it, so no node runs kube-proxy. An agent reads the setting at
+        # each start from the server that answers it.
         extraFlags = [
           "--disable-kube-proxy"
           "--disable-cloud-controller"

@@ -1045,8 +1045,9 @@ of another server removes a member that runs.
     ```
 
     CAUTION: Do not start the conversion of the next server before this check
-    passes. If kube-vip fails on every NixOS server, the VIP stops at the
-    kexec of the last Ubuntu server, and Cilium loses the API server.
+    passes. If kube-vip fails on every converted server, the VIP stops at the
+    kexec of the last server that is not converted, and Cilium loses the API
+    server.
 17. Make sure that the cilium-agent log on node2 has no
     `iptables match socket is not available`.
 18. Register node2 in headscale. The installation removed the tailscale state
