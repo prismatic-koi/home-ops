@@ -31,6 +31,9 @@
 # + a proxy under headscale/ + a datasource entry in Grafana + one ACL grant.
 # To rip out: delete this dir, the proxy files, the datasource entry, and
 # the ACL grant. Nothing else needs to change.
+# A delete of this dir does not remove the Longhorn volume of the PVC (3
+# replicas) or its backups on NAS0. Those are leftovers of a removal.
+# Delete them by hand.
 #
 # Growth bound
 # ------------
@@ -64,7 +67,7 @@
 # A change of `storageClassName` does not move the data. The operator
 # recreates the StatefulSet, and the new StatefulSet uses the existing PVC
 # of the same name, whatever its class. To move the data to a volume of
-# another class, use docs/runbooks/fleet-ingest-longhorn-migration.md.
+# another class, follow the procedure and evidence in #4389.
 # =============================================================================
 apiVersion: monitoring.coreos.com/v1
 kind: Prometheus
