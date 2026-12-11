@@ -771,11 +771,6 @@ of another server removes a member that runs.
       The `-0` replicas of Prometheus and Alertmanager run on node0 and keep
       their data. The delete removes only the data of the `-1` replicas.
 
-      CAUTION: If the list shows
-      `monitoring/prometheus-fleet-ingest-db-prometheus-fleet-ingest-0`, stop.
-      First do `docs/runbooks/fleet-ingest-longhorn-migration.md` (#4388).
-      That PVC holds up to 90 days of fleet data, with no other copy and no
-      backup. A delete of the PVC deletes all of it.
    2. Cordon node2:
 
       ```bash
