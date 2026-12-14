@@ -339,6 +339,11 @@ admits this path (#4347).
 - The Hubble UI hides this drop by default, because the flow has the label
   `reserved:remote-node`. Use `hubble observe` through hubble-relay.
 
+The prometheus-operator admission webhooks have the same path. The
+CiliumNetworkPolicy `prometheus-operator-allow-kube-apiserver-ingress` admits
+the entity `kube-apiserver` on TCP 10250, the container port (#4427). The
+webhook Service maps port 443 to 10250. No listener uses 9443.
+
 ## Public DNS is opt-in (external-dns)
 
 external-dns publishes a public record **only** for an object that carries this
