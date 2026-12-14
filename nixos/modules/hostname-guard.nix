@@ -30,7 +30,7 @@ in
       # /run is a tmpfs, so a reboot removes the file.
       override = "/run/nixos-hostname-change";
     };
-    description = "The paths that the hostname check reads. The test in flake.nix replaces them.";
+    description = "The paths that the hostname check reads. The test in nixos/tests/hostname-guard.nix replaces them.";
   };
 
   # switch-to-configuration runs the pre-switch checks before the boot loader
