@@ -85,6 +85,38 @@ spec:
     - toEntities:
         - kube-apiserver
 ---
+# CiliumNetworkPolicy: admit the API server to the prometheus-operator
+# admission webhooks on :10250.
+#
+# The API server calls the webhooks from the host network namespace. If the
+# operator pod runs on a different node, Cilium gives that traffic the
+# `kube-apiserver` entity identity, and the ipBlock policy
+# prometheus-operator-allow-webhook-ingress does not match it. Without this
+# rule, each call from that API server times out after 10 s (#4427).
+#
+# - 10250 is the container port. The webhook Service maps port 443 to it.
+#   Cilium evaluates the policy on the container port, so do not name 443.
+# - One listener on 10250 serves the webhooks and the operator metrics.
+# - Do not add `remote-node`. That entity admits every host process on every
+#   other node.
+# - Do not add `host`. Cilium already admits the local host.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prometheus-operator-allow-kube-apiserver-ingress
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: kube-prometheus-stack-prometheus-operator
+  ingress:
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "10250"
+              protocol: TCP
+---
 # CiliumNetworkPolicy: allow kube-state-metrics egress to the K8s API server.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

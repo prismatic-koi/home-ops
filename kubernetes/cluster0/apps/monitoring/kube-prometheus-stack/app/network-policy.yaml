@@ -941,8 +941,8 @@ spec:
 # =============================================================================
 # prometheus-operator — Phase 3b (#2945)
 # Pod label: app.kubernetes.io/name=kube-prometheus-stack-prometheus-operator
-# Listens on: :10250 (https metrics), :9443 (admission webhook)
-# Ingress: webhook from K8s API server (needed for MutatingWebhookConfiguration)
+# Listens on: :10250 (https: metrics and admission webhooks)
+# Ingress: webhooks from K8s API server on :10250 (Mutating and Validating webhook configurations)
 # Egress to: K8s API only
 # =============================================================================
 ---
@@ -1003,8 +1003,10 @@ spec:
         - port: 10250
           protocol: TCP
 ---
-# Allow ingress from K8s API server for admission webhook on :9443
-# The prometheus-operator registers admission webhooks; the API server calls back on :9443.
+# Allow ingress from K8s API server for admission webhooks on :10250
+# The webhook Service maps port 443 to container port 10250 (https).
+# ipBlock is defence-in-depth. CiliumNetworkPolicy
+# prometheus-operator-allow-kube-apiserver-ingress is authoritative under Cilium.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -1022,7 +1024,7 @@ spec:
         - ipBlock:
             cidr: 10.87.42.2/32  # control plane node
       ports:
-        - port: 9443
+        - port: 10250
           protocol: TCP
 ---
 # Allow egress to K8s API server (reconciliation of PrometheusRule/ServiceMonitor/etc.)
