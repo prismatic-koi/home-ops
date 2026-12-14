@@ -139,6 +139,112 @@ Reboot path, step 1: set the new system as the next boot, with no switch:
 nh os boot . --hostname node3 --target-host ben@node3 --elevation-strategy=empty-password --ask
 ```
 
+### The hostname check
+
+Each node configuration holds a pre-switch check,
+`nixos/modules/hostname-guard.nix` (#4428). `switch-to-configuration` runs
+the check before the boot loader install and before the activation. The check
+compares the running hostname of the host with `networking.hostName` of the
+new configuration. If the two names are different, the check stops
+`switch-to-configuration`, and `nh` exits with an error.
+
+The check stops a wrong `--hostname` or a wrong `--target-host`. On
+2026-12-14, `nh os switch . --hostname node1 --target-host ben@node0`
+activated the configuration of node1 on node0. node0 then left the cluster.
+
+The error for that command is:
+
+```
+hostname-guard: ERROR: the switch to this configuration is refused.
+  The running hostname is:       node0
+  The configuration is for host: node1
+The switch stopped before the boot loader install and before the activation.
+
+If you selected the wrong configuration, run the same command again with --hostname node0.
+
+If you want to change the hostname of this host to node1, run this command on this host:
+  echo node1 | sudo tee /run/nixos-hostname-change
+Then run the same command again. The override applies to one switch only. A reboot removes it.
+Pre-switch check 'hostnameGuard' failed
+```
+
+If you selected the wrong configuration, correct `--hostname` or
+`--target-host`. Then run the command again.
+
+#### After a refused `nh os switch`
+
+`nh os switch --target-host` runs `switch-to-configuration switch` before it
+sets the system profile. So a refused switch changes nothing on the host:
+
+- The system profile has no new generation.
+- The boot menu has no new entry.
+- `/run/current-system` does not change.
+
+#### After a refused `nh os boot`
+
+`nh os boot --target-host` sets the system profile before it runs
+`switch-to-configuration boot`. The check cannot stop the profile update. So
+the result is different:
+
+- The system profile has a new generation, with the configuration of the
+  other host. `/nix/var/nix/profiles/system` points to this generation.
+- The boot menu has no new entry, because the check stopped the boot loader
+  install.
+- `/run/current-system` does not change.
+
+The next boot loader install adds the bad generation to the boot menu. It is
+not the default entry. The error message gives the number of the generation
+and the two commands that remove it. Run the two commands on the host.
+Replace `<N>` with the number from the error message:
+
+```bash
+ssh node3 'sudo nix-env --profile /nix/var/nix/profiles/system --rollback'
+ssh node3 'sudo nix-env --profile /nix/var/nix/profiles/system --delete-generations <N>'
+```
+
+`--rollback` points the profile at the previous generation again. Then
+`--delete-generations` can delete generation `<N>`, because it is no longer
+the current generation.
+
+#### Override for a deliberate hostname change
+
+The override is the file `/run/nixos-hostname-change` on the host. The file
+must hold the hostname of the new configuration.
+
+1. Write the new hostname into the file. Replace `<new hostname>`:
+
+   ```bash
+   ssh node3 'echo <new hostname> | sudo tee /run/nixos-hostname-change'
+   ```
+
+2. Run the `nh` command again.
+
+The override does not stay:
+
+- When the check permits a `switch`, a `boot` or a `test` with the override,
+  it deletes the file. So the override applies to one switch only.
+- `/run` is a tmpfs, so a reboot deletes the file.
+- `dry-activate` does not delete the file.
+
+`nh os switch` runs `switch-to-configuration` two times: `switch`, then
+`boot`. The first call deletes the file. The second call does not need it,
+because the new configuration is then the current system.
+
+If the switch fails after the check, for example in the boot loader install,
+write the file again before you try again.
+
+`NIXOS_NO_CHECK=1` also stops the hostname check, but it stops every other
+pre-switch check too. Do not use it for a hostname change.
+
+#### Installation
+
+The check does not apply to an installation. `nixos-anywhere` runs
+`nixos-install`, and `nixos-install` runs `switch-to-configuration boot` in a
+chroot of the new root. In that chroot, the hostname is the hostname of the
+installer, and `/run/booted-system` does not exist. If the action is `boot`
+and `/run/booted-system` does not exist, the check passes. Sections 1c and 1d
+need no extra step.
+
 ### Switch path: check for an outstanding reboot
 
 After a switch, compare the booted system with the current system:
