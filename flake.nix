@@ -40,5 +40,9 @@
       checks.x86_64-linux.node1 = self.nixosConfigurations.node1.config.system.build.toplevel;
       checks.x86_64-linux.node2 = self.nixosConfigurations.node2.config.system.build.toplevel;
       checks.x86_64-linux.node3 = self.nixosConfigurations.node3.config.system.build.toplevel;
+      checks.x86_64-linux.hostname-guard = import ./nixos/tests/hostname-guard.nix {
+        nodeConfig = self.nixosConfigurations.node1;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
     };
 }

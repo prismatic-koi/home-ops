@@ -35,6 +35,7 @@ flake.nix              # Flake entry point. It defines the NixOS host configurat
 flake.lock             # Pinned flake inputs. The `update-flakes` workflow updates it each week.
 nixos/machines/        # One file for each host, for example `node3.nix`.
 nixos/modules/         # Shared NixOS modules, and the README of the tree.
+nixos/tests/           # Flake checks, for example the hostname-guard test.
 ```
 
 Read `nixos/modules/README.md` before you change the NixOS tree.

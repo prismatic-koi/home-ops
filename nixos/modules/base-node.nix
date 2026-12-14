@@ -2,6 +2,8 @@
 # node needs it, whatever its k3s role or its hardware.
 { config, pkgs, ... }:
 {
+  imports = [ ./hostname-guard.nix ];
+
   users.users.ben = {
     isNormalUser = true;
     extraGroups = [ "wheel" ];
